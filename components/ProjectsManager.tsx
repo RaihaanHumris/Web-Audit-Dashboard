@@ -3,15 +3,20 @@
 import { useMemo, useState } from "react";
 import {
   CheckCircle2,
+  ChevronLeft,
+  ChevronRight,
   Clock,
   ExternalLink,
   FileText,
+  Grid2X2,
+  List,
   LoaderCircle,
   Plus,
   Printer,
   RefreshCw,
   Rocket,
   CloudDownload,
+  Search,
   ShieldAlert,
   Trash2,
   XCircle,
@@ -21,6 +26,8 @@ import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGene
 import { confirmDialog, Toast } from "@/lib/swal";
 
 type Filter = "all" | "fix" | "healthy";
+type SortOption = "score-asc" | "score-desc" | "latency-desc" | "checked-desc";
+type ViewMode = "table" | "grid";
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: "all", label: "Semua" },
@@ -96,15 +103,31 @@ export default function ProjectsManager({
   const [url, setUrl] = useState("");
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
+  const [query, setQuery] = useState("");
+  const [sortBy, setSortBy] = useState<SortOption>("score-asc");
+  const [viewMode, setViewMode] = useState<ViewMode>("table");
+  const [page, setPage] = useState(1);
   const [syncingVercel, setSyncingVercel] = useState(false);
+  const [manualOpen, setManualOpen] = useState(false);
 
-  const visible = useMemo(
-    () =>
-      projects.filter((p) =>
-        filter === "all" ? true : filter === "fix" ? needsFix(p) : healthy(p),
-      ),
-    [projects, filter],
-  );
+  const visible = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    const filtered = projects.filter((project) => {
+      const matchesFilter = filter === "all" ? true : filter === "fix" ? needsFix(project) : healthy(project);
+      const matchesQuery = !needle || `${project.name} ${project.url}`.toLowerCase().includes(needle);
+      return matchesFilter && matchesQuery;
+    });
+    return filtered.sort((a, b) => {
+      if (sortBy === "score-desc") return b.healthScore - a.healthScore;
+      if (sortBy === "latency-desc") return b.responseTime - a.responseTime;
+      if (sortBy === "checked-desc") return (b.lastChecked ? Date.parse(b.lastChecked) : 0) - (a.lastChecked ? Date.parse(a.lastChecked) : 0);
+      return a.healthScore - b.healthScore;
+    });
+  }, [projects, filter, query, sortBy]);
+  const pageSize = 10;
+  const pageCount = Math.max(1, Math.ceil(visible.length / pageSize));
+  const currentPage = Math.min(page, pageCount);
+  const pageProjects = visible.slice((currentPage - 1) * pageSize, currentPage * pageSize);
 
   const busy = scanningAll || scanning.length > 0;
 
@@ -122,6 +145,8 @@ export default function ProjectsManager({
     if (ok) {
       setName("");
       setUrl("");
+      setManualOpen(false);
+      setPage(1);
       void Toast.fire({ icon: "success", title: "Proyek berhasil ditambahkan" });
     } else {
       void Toast.fire({ icon: "error", title: "Gagal menambahkan proyek" });
@@ -181,12 +206,16 @@ export default function ProjectsManager({
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <header className="flex flex-wrap items-end justify-between gap-3">
-        <p className="text-sm text-zinc-400">
-          Tambah website, pindai ulang, dan pantau temuannya.
-        </p>
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-wrap items-center justify-between gap-3">
+        <p className="text-sm text-zinc-400">Kelola, pindai, dan pantau semua website.</p>
         <div className="flex flex-wrap gap-2">
+          <button
+            onClick={() => setManualOpen(true)}
+            className="inline-flex items-center gap-2 rounded-md border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.07]"
+          >
+            <Plus className="size-4" /> Tambah Manual
+          </button>
           <button
             onClick={() => void (async () => {
               setSyncingVercel(true);
@@ -195,6 +224,7 @@ export default function ProjectsManager({
                 const result = await response.json() as { error?: string; syncedCount?: number };
                 if (!response.ok) throw new Error(result.error || "Sinkronisasi Vercel gagal");
                 await onRefresh();
+                setPage(1);
                 void Toast.fire({ icon: "success", title: `${result.syncedCount ?? 0} proyek baru disinkronkan` });
               } catch (err) {
                 void Toast.fire({ icon: "error", title: err instanceof Error ? err.message : "Sinkronisasi Vercel gagal" });
@@ -219,51 +249,52 @@ export default function ProjectsManager({
         </div>
       </header>
 
-      <form
-        onSubmit={submit}
-        className="flex flex-col gap-3 rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4 shadow-sm shadow-black/20 sm:flex-row sm:items-center"
-      >
-        <input
-          value={name}
-          onChange={(event) => setName(event.target.value)}
-          placeholder="Nama proyek"
-          className="flex-1 rounded-md border border-white/[0.08] bg-zinc-950/60 px-3 py-2.5 text-sm outline-none transition placeholder:text-zinc-500 focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/20"
-        />
-        <input
-          value={url}
-          onChange={(event) => setUrl(event.target.value)}
-          placeholder="contoh.com"
-          className="flex-[1.4] rounded-md border border-white/[0.08] bg-zinc-950/60 px-3 py-2.5 text-sm outline-none transition placeholder:text-zinc-500 focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/20"
-        />
-        <button
-          type="submit"
-          disabled={adding}
-          className="inline-flex items-center justify-center gap-2 rounded-md border border-emerald-500/40 bg-emerald-500/10 px-4 py-2.5 text-sm font-medium text-emerald-300 transition hover:bg-emerald-500/20 disabled:opacity-50"
-        >
-          {adding ? <LoaderCircle className="size-4 animate-spin" /> : <Plus className="size-4" />}
-          Tambah Proyek
-        </button>
-      </form>
-
       {error && (
         <p className="rounded-lg border border-red-500/30 bg-red-500/10 px-3 py-2 text-sm text-red-300">
           {error}
         </p>
       )}
 
-      <div className="flex flex-wrap gap-1.5 rounded-md border border-white/[0.07] bg-zinc-900/30 p-1.5">
-        {FILTERS.map(({ key, label }) => (
-          <button
-            key={key}
-            onClick={() => setFilter(key)}
-            className={`rounded-lg px-3 py-1.5 text-sm transition ${
-              filter === key ? "bg-white/[0.08] text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
-            }`}
+      <div className="flex flex-col gap-2 rounded-lg border border-white/[0.07] bg-zinc-900/30 p-2 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex flex-wrap items-center gap-1">
+          {FILTERS.map(({ key, label }) => (
+            <button
+              key={key}
+              onClick={() => { setFilter(key); setPage(1); }}
+              className={`rounded-md px-2.5 py-1.5 text-xs transition ${
+                filter === key ? "bg-white/[0.08] text-zinc-100" : "text-zinc-400 hover:text-zinc-200"
+              }`}
+            >
+              {label}<span className="ml-1.5 text-[10px] text-zinc-500">{countOf(key)}</span>
+            </button>
+          ))}
+        </div>
+        <div className="flex flex-wrap items-center gap-2">
+          <label className="relative min-w-[200px] flex-1 sm:flex-none">
+            <Search className="pointer-events-none absolute left-2.5 top-1/2 size-3.5 -translate-y-1/2 text-zinc-500" />
+            <input
+              value={query}
+              onChange={(event) => { setQuery(event.target.value); setPage(1); }}
+              placeholder="Cari nama atau URL proyek..."
+              className="w-full rounded-md border border-white/[0.08] bg-zinc-950/60 py-1.5 pl-8 pr-2.5 text-xs text-zinc-200 outline-none placeholder:text-zinc-600 focus:border-emerald-500/50 sm:w-56"
+            />
+          </label>
+          <select
+            value={sortBy}
+            onChange={(event) => { setSortBy(event.target.value as SortOption); setPage(1); }}
+            aria-label="Urutkan proyek"
+            className="rounded-md border border-white/[0.08] bg-zinc-950/60 px-2.5 py-1.5 text-xs text-zinc-300 outline-none focus:border-emerald-500/50"
           >
-            {label}
-            <span className="ml-1.5 text-xs text-zinc-500">{countOf(key)}</span>
-          </button>
-        ))}
+            <option value="score-asc">Skor Terendah</option>
+            <option value="score-desc">Skor Tertinggi</option>
+            <option value="latency-desc">Latency Terlambat</option>
+            <option value="checked-desc">Terbaru Dicek</option>
+          </select>
+          <div className="flex rounded-md border border-white/[0.08] p-0.5">
+            <button onClick={() => setViewMode("table")} title="Tampilan tabel" aria-label="Tampilan tabel" className={`rounded p-1.5 ${viewMode === "table" ? "bg-white/[0.1] text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`}><List className="size-3.5" /></button>
+            <button onClick={() => setViewMode("grid")} title="Tampilan kartu" aria-label="Tampilan kartu" className={`rounded p-1.5 ${viewMode === "grid" ? "bg-white/[0.1] text-zinc-100" : "text-zinc-500 hover:text-zinc-300"}`}><Grid2X2 className="size-3.5" /></button>
+          </div>
+        </div>
       </div>
 
       {loading && <p className="py-10 text-center text-sm text-zinc-500">Memuat proyek…</p>}
@@ -298,8 +329,68 @@ export default function ProjectsManager({
         </div>
       )}
 
-      <section className="grid grid-cols-1 gap-5 lg:grid-cols-2">
-        {visible.map((project) => {
+      {viewMode === "table" && !loading && visible.length > 0 && (
+        <div className="overflow-x-auto rounded-lg border border-white/[0.08] bg-zinc-900/30">
+          <table className="w-full min-w-[1000px] border-collapse text-left">
+            <thead className="border-b border-white/[0.08] bg-white/[0.02] text-[10px] uppercase tracking-wide text-zinc-500">
+              <tr>
+                <th className="px-3 py-2.5 font-medium">Proyek</th>
+                <th className="px-3 py-2.5 font-medium">Status</th>
+                <th className="px-3 py-2.5 font-medium">Health Score</th>
+                <th className="px-3 py-2.5 font-medium">Latency</th>
+                <th className="px-3 py-2.5 font-medium">Temuan</th>
+                <th className="px-3 py-2.5 font-medium">Terakhir Dicek</th>
+                <th className="px-3 py-2.5 text-right font-medium">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-white/[0.05]">
+              {pageProjects.map((project) => {
+                const critical = project.issues.filter((issue) => issue.severity === "high").length;
+                const warning = project.issues.length - critical;
+                const unscanned = project.lastChecked === null;
+                const tone = unscanned ? "#52525b" : project.healthScore >= 80 ? "#34d399" : project.healthScore >= 50 ? "#fbbf24" : "#f87171";
+                return (
+                  <tr key={project.id} className="group hover:bg-white/[0.025]">
+                    <td className="max-w-[230px] px-3 py-2">
+                      <p className="truncate text-xs font-semibold text-zinc-100">{project.name}</p>
+                      <a href={project.url} target="_blank" rel="noreferrer" className="mt-0.5 block truncate text-[10px] text-zinc-500 hover:text-zinc-300">{hostOf(project.url)}</a>
+                    </td>
+                    <td className="px-3 py-2">
+                      <span className={`inline-flex whitespace-nowrap rounded-full px-2 py-1 text-[9px] font-semibold tracking-wide ${unscanned ? "bg-zinc-700/40 text-zinc-400" : project.isOnline ? "bg-emerald-500/10 text-emerald-400" : "bg-red-500/10 text-red-400"}`}>
+                        {unscanned ? "BELUM DIPINDAI" : project.isOnline ? `ONLINE ${project.status}` : "OFFLINE"}
+                      </span>
+                    </td>
+                    <td className="w-32 px-3 py-2">
+                      <div className="flex items-center gap-2">
+                        <span className="w-7 font-mono text-xs tabular-nums" style={{ color: tone }}>{unscanned ? "—" : project.healthScore}</span>
+                        <span className="h-1.5 w-16 overflow-hidden rounded-full bg-white/[0.07]"><span className="block h-full rounded-full" style={{ width: `${unscanned ? 0 : project.healthScore}%`, backgroundColor: tone }} /></span>
+                      </div>
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 font-mono text-xs tabular-nums text-zinc-300">{unscanned ? "—" : `${project.responseTime} ms`}</td>
+                    <td className="px-3 py-2">
+                      {unscanned ? <span className="text-xs text-zinc-600">—</span> : <span className="inline-flex gap-1 font-mono text-[10px] tabular-nums"><span className={`rounded px-1.5 py-0.5 ${critical ? "bg-red-500/10 text-red-400" : "bg-white/[0.04] text-zinc-500"}`}>K {critical}</span><span className={`rounded px-1.5 py-0.5 ${warning ? "bg-amber-500/10 text-amber-400" : "bg-white/[0.04] text-zinc-500"}`}>W {warning}</span></span>}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2 text-[10px] text-zinc-500">{checkedLabel(project.lastChecked)}</td>
+                    <td className="px-3 py-2">
+                      <div className="flex items-center justify-end gap-1">
+                        <button onClick={() => void runScan(project)} disabled={busy} title="Scan ulang" aria-label={`Scan ulang ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07] disabled:opacity-40"><RefreshCw className={`size-3 ${scanning.includes(project.id) ? "animate-spin" : ""}`} /></button>
+                        <button onClick={() => onDebug(project)} className="rounded border border-white/[0.08] px-2 py-1.5 text-[10px] text-zinc-300 hover:bg-white/[0.07]">Debug</button>
+                        <button onClick={() => exportPdf(project)} title="Export PDF" aria-label={`Export PDF ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07]"><Printer className="size-3" /></button>
+                        <button onClick={() => exportMarkdown(project)} title="Export Markdown" aria-label={`Export Markdown ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07]"><FileText className="size-3" /></button>
+                        <button onClick={() => void remove(project)} title="Hapus proyek" aria-label={`Hapus ${project.name}`} className="rounded border border-red-500/20 p-1.5 text-red-400 hover:bg-red-500/10"><Trash2 className="size-3" /></button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      )}
+
+      {viewMode === "grid" && (
+      <section className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+        {pageProjects.map((project) => {
           const critical = project.issues.filter((i) => i.severity === "high").length;
           const warning = project.issues.length - critical;
           const unscanned = project.lastChecked === null;
@@ -430,6 +521,47 @@ export default function ProjectsManager({
           );
         })}
       </section>
+      )}
+
+      {!loading && projects.length > 0 && visible.length > 0 && (
+        <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-white/[0.06] pt-3 text-xs text-zinc-500">
+          <span>Menampilkan {(currentPage - 1) * pageSize + 1}-{Math.min(currentPage * pageSize, visible.length)} dari {visible.length} proyek</span>
+          <div className="flex items-center gap-2">
+            <span className="tabular-nums">Halaman {currentPage} / {pageCount}</span>
+            <button onClick={() => setPage((current) => Math.max(1, current - 1))} disabled={currentPage <= 1} className="rounded border border-white/[0.08] p-1.5 text-zinc-300 hover:bg-white/[0.06] disabled:opacity-30" aria-label="Halaman sebelumnya"><ChevronLeft className="size-3.5" /></button>
+            <button onClick={() => setPage((current) => Math.min(pageCount, current + 1))} disabled={currentPage >= pageCount} className="rounded border border-white/[0.08] p-1.5 text-zinc-300 hover:bg-white/[0.06] disabled:opacity-30" aria-label="Halaman berikutnya"><ChevronRight className="size-3.5" /></button>
+          </div>
+        </footer>
+      )}
+
+      {manualOpen && (
+        <div className="fixed inset-0 z-50 grid place-items-center bg-black/70 p-4 backdrop-blur-sm" onMouseDown={(event) => { if (event.target === event.currentTarget) setManualOpen(false); }}>
+          <form onSubmit={submit} role="dialog" aria-modal="true" aria-labelledby="add-project-title" className="w-full max-w-md rounded-xl border border-white/[0.1] bg-[#121214] p-5 shadow-2xl shadow-black/60">
+            <div className="mb-4 flex items-start justify-between gap-3">
+              <div>
+                <h2 id="add-project-title" className="text-base font-semibold text-zinc-100">Tambah Proyek Manual</h2>
+                <p className="mt-1 text-xs text-zinc-500">Masukkan nama dan URL website yang ingin diaudit.</p>
+              </div>
+              <button type="button" onClick={() => setManualOpen(false)} aria-label="Tutup dialog" className="rounded-md px-2 py-1 text-zinc-500 hover:bg-white/[0.06] hover:text-zinc-200">×</button>
+            </div>
+            <div className="flex flex-col gap-3">
+              <label className="flex flex-col gap-1.5 text-xs text-zinc-400">Nama proyek
+                <input autoFocus value={name} onChange={(event) => setName(event.target.value)} placeholder="Nama proyek" required className="rounded-md border border-white/[0.08] bg-zinc-950/60 px-3 py-2.5 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-emerald-500/50" />
+              </label>
+              <label className="flex flex-col gap-1.5 text-xs text-zinc-400">URL website
+                <input value={url} onChange={(event) => setUrl(event.target.value)} placeholder="https://contoh.com" required className="rounded-md border border-white/[0.08] bg-zinc-950/60 px-3 py-2.5 text-sm text-zinc-100 outline-none placeholder:text-zinc-600 focus:border-emerald-500/50" />
+              </label>
+            </div>
+            <div className="mt-5 flex justify-end gap-2">
+              <button type="button" onClick={() => setManualOpen(false)} className="rounded-md border border-white/[0.09] px-3 py-2 text-xs text-zinc-300 hover:bg-white/[0.05]">Batal</button>
+              <button type="submit" disabled={adding} className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-xs font-semibold text-emerald-950 hover:bg-emerald-400 disabled:opacity-50">
+                {adding ? <LoaderCircle className="size-3.5 animate-spin" /> : <Plus className="size-3.5" />}
+                Tambah Proyek
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
     </div>
   );
 }
