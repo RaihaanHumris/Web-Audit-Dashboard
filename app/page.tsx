@@ -76,8 +76,10 @@ export default function Home() {
           }),
         }).catch(() => {});
       }
+      return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memindai");
+      return false;
     } finally {
       setScanning((prev) => prev.filter((id) => id !== project.id));
     }
@@ -92,10 +94,11 @@ export default function Home() {
 
   async function scanAll(targetList?: Project[]) {
     const list = targetList ?? projects;
-    if (scanningAll || list.length === 0) return;
+    if (scanningAll || list.length === 0) return false;
     setScanningAll(true);
     try {
-      await Promise.all(list.map(scanOne));
+      const results = await Promise.all(list.map(scanOne));
+      return results.every(Boolean);
     } finally {
       setScanningAll(false);
     }
@@ -103,12 +106,14 @@ export default function Home() {
 
   async function removeProject(project: Project) {
     setProjects((prev) => prev.filter((p) => p.id !== project.id));
-    const res = await fetch(`/api/projects?id=${encodeURIComponent(project.id)}`, {
-      method: "DELETE",
-    });
-    if (!res.ok) {
+    try {
+      const res = await fetch(`/api/projects?id=${encodeURIComponent(project.id)}`, { method: "DELETE" });
+      await readJson<{ ok: boolean }>(res);
+      return true;
+    } catch {
       setError("Gagal menghapus proyek, daftar dimuat ulang");
       setProjects(await readJson<Project[]>(await fetch("/api/projects")));
+      return false;
     }
   }
 

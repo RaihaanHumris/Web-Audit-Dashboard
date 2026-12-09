@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { checkedLabel, hostOf, type Project } from "@/lib/types";
 import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
+import { confirmDialog, Toast } from "@/lib/swal";
 
 type Filter = "all" | "fix" | "healthy";
 
@@ -71,10 +72,10 @@ type Props = {
   scanning: string[];
   scanningAll: boolean;
   onAdd: (name: string, url: string) => Promise<boolean>;
-  onScan: (project: Project) => void;
-  onScanAll: () => void;
+  onScan: (project: Project) => Promise<boolean>;
+  onScanAll: () => Promise<boolean>;
   onRefresh: () => Promise<Project[]>;
-  onRemove: (project: Project) => void;
+  onRemove: (project: Project) => Promise<boolean>;
   onDebug: (project: Project) => void;
 };
 
@@ -96,8 +97,6 @@ export default function ProjectsManager({
   const [adding, setAdding] = useState(false);
   const [filter, setFilter] = useState<Filter>("all");
   const [syncingVercel, setSyncingVercel] = useState(false);
-  const [syncNotice, setSyncNotice] = useState<string | null>(null);
-  const [syncError, setSyncError] = useState<string | null>(null);
 
   const visible = useMemo(
     () =>
@@ -123,13 +122,62 @@ export default function ProjectsManager({
     if (ok) {
       setName("");
       setUrl("");
+      void Toast.fire({ icon: "success", title: "Proyek berhasil ditambahkan" });
+    } else {
+      void Toast.fire({ icon: "error", title: "Gagal menambahkan proyek" });
     }
   }
 
   async function addSample() {
     setAdding(true);
-    await onAdd("Contoh Proyek", "example.com");
+    const added = await onAdd("Contoh Proyek", "example.com");
     setAdding(false);
+    void Toast.fire({ icon: added ? "success" : "error", title: added ? "Proyek contoh berhasil ditambahkan" : "Gagal menambahkan proyek" });
+  }
+
+  async function runScan(project: Project) {
+    const ok = await onScan(project);
+    void Toast.fire({ icon: ok ? "success" : "error", title: ok ? `Scan ${project.name} selesai` : `Scan ${project.name} gagal` });
+  }
+
+  async function runScanAll() {
+    const ok = await onScanAll();
+    void Toast.fire({ icon: ok ? "success" : "error", title: ok ? "Scan semua proyek selesai" : "Scan proyek gagal" });
+  }
+
+  async function remove(project: Project) {
+    const confirmed = await confirmDialog({
+      title: "Hapus proyek?",
+      text: `${project.name} akan dihapus beserta data audit terkait.`,
+      confirmText: "Hapus Proyek",
+      variant: "danger",
+    });
+    if (!confirmed) return;
+    let ok = false;
+    try {
+      ok = await onRemove(project);
+    } catch {
+      ok = false;
+    }
+    void Toast.fire({ icon: ok ? "success" : "error", title: ok ? "Proyek berhasil dihapus" : "Gagal menghapus proyek" });
+  }
+
+  function exportMarkdown(project: Project) {
+    try {
+      downloadMarkdownReport(project);
+      void Toast.fire({ icon: "success", title: "Laporan Markdown diunduh" });
+    } catch {
+      void Toast.fire({ icon: "error", title: "Gagal mengekspor laporan Markdown" });
+    }
+  }
+
+  function exportPdf(project: Project) {
+    try {
+      openPrintablePdfReport(project);
+      void Toast.fire({ icon: "success", title: "Laporan PDF siap dicetak" });
+    } catch (err) {
+      void Toast.fire({ icon: "error", title: err instanceof Error ? err.message : "Gagal membuka laporan PDF" });
+    }
   }
 
   return (
@@ -142,16 +190,14 @@ export default function ProjectsManager({
           <button
             onClick={() => void (async () => {
               setSyncingVercel(true);
-              setSyncNotice(null);
-              setSyncError(null);
               try {
                 const response = await fetch("/api/vercel/sync", { method: "POST" });
                 const result = await response.json() as { error?: string; syncedCount?: number };
                 if (!response.ok) throw new Error(result.error || "Sinkronisasi Vercel gagal");
                 await onRefresh();
-                setSyncNotice(`${result.syncedCount ?? 0} proyek baru ditambahkan dari Vercel.`);
+                void Toast.fire({ icon: "success", title: `${result.syncedCount ?? 0} proyek baru disinkronkan` });
               } catch (err) {
-                setSyncError(err instanceof Error ? err.message : "Sinkronisasi Vercel gagal");
+                void Toast.fire({ icon: "error", title: err instanceof Error ? err.message : "Sinkronisasi Vercel gagal" });
               } finally {
                 setSyncingVercel(false);
               }
@@ -163,7 +209,7 @@ export default function ProjectsManager({
             Sync dari Vercel
           </button>
           <button
-            onClick={onScanAll}
+            onClick={() => void runScanAll()}
             disabled={busy || projects.length === 0 || syncingVercel}
             className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-4 py-2.5 text-sm font-semibold text-emerald-950 shadow-sm shadow-emerald-500/20 transition hover:bg-emerald-400 disabled:opacity-50"
           >
@@ -172,8 +218,6 @@ export default function ProjectsManager({
           </button>
         </div>
       </header>
-
-      {(syncNotice || syncError) && <p className={`rounded-md border px-3 py-2 text-sm ${syncError ? "border-red-500/25 bg-red-500/[0.06] text-red-300" : "border-emerald-500/25 bg-emerald-500/[0.06] text-emerald-300"}`}>{syncError ?? syncNotice}</p>}
 
       <form
         onSubmit={submit}
@@ -341,7 +385,7 @@ export default function ProjectsManager({
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
                   <button
-                    onClick={() => downloadMarkdownReport(project)}
+                    onClick={() => exportMarkdown(project)}
                     title="Unduh laporan Markdown"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-2.5 py-1.5 text-xs font-medium transition hover:border-white/25 hover:bg-white/[0.06]"
                   >
@@ -349,10 +393,7 @@ export default function ProjectsManager({
                     Export .MD
                   </button>
                   <button
-                    onClick={() => {
-                      try { openPrintablePdfReport(project); }
-                      catch (err) { window.alert(err instanceof Error ? err.message : "Gagal membuka laporan PDF"); }
-                    }}
+                    onClick={() => exportPdf(project)}
                     title="Cetak atau simpan sebagai PDF"
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-2.5 py-1.5 text-xs font-medium transition hover:border-white/25 hover:bg-white/[0.06]"
                   >
@@ -360,7 +401,7 @@ export default function ProjectsManager({
                     Export PDF
                   </button>
                   <button
-                    onClick={() => onScan(project)}
+                    onClick={() => void runScan(project)}
                     disabled={busy}
                     className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-3 py-1.5 text-xs font-medium transition hover:border-white/25 hover:bg-white/[0.06] disabled:opacity-50"
                   >
@@ -377,7 +418,7 @@ export default function ProjectsManager({
                     Detail &amp; Debug
                   </button>
                   <button
-                    onClick={() => onRemove(project)}
+                    onClick={() => void remove(project)}
                     aria-label={`Hapus ${project.name}`}
                     className="rounded-lg border border-red-500/30 p-1.5 text-red-400 transition hover:bg-red-500/10"
                   >

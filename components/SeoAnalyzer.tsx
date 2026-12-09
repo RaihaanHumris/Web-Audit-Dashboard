@@ -15,6 +15,7 @@ import {
 import { readJson } from "@/lib/http";
 import type { Project } from "@/lib/types";
 import type { SeoReport, SeoProblem } from "@/lib/seo";
+import { Toast } from "@/lib/swal";
 
 type Result = SeoReport & { status: number; responseTime: number };
 
@@ -123,6 +124,7 @@ export default function SeoAnalyzer({ projects }: Props) {
     }
     setCopied(true);
     setTimeout(() => setCopied(false), 1800);
+    void Toast.fire({ icon: "success", title: "Kode berhasil disalin" });
   }
 
   const target = (() => {

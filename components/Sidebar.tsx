@@ -19,6 +19,7 @@ import {
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import type { Project, View } from "@/lib/types";
+import { confirmDialog, Toast } from "@/lib/swal";
 
 type Badge = "projects" | "issues";
 
@@ -58,7 +59,7 @@ type Props = {
   issueCount: number;
   lastAudit: string | null;
   onRefresh: () => Promise<Project[]>;
-  onScanAll: (targetList?: Project[]) => Promise<void>;
+  onScanAll: (targetList?: Project[]) => Promise<boolean>;
   scanningAll: boolean;
 };
 
@@ -87,15 +88,23 @@ export default function Sidebar({
       const syncResult = await syncResponse.json() as { error?: string };
       if (!syncResponse.ok) throw new Error(syncResult.error || "Sinkronisasi Vercel gagal");
       latest = await onRefresh().catch(() => undefined);
-    } catch {
+    } catch (err) {
+      void Toast.fire({ icon: "error", title: err instanceof Error ? err.message : "Sinkronisasi Vercel gagal" });
       return;
     } finally {
       setSyncing(false);
     }
-    await onScanAll(latest);
+    const ok = await onScanAll(latest);
+    void Toast.fire({ icon: ok ? "success" : "error", title: ok ? "Quick Scan All selesai" : "Quick Scan All gagal" });
   }
 
   async function logout() {
+    const confirmed = await confirmDialog({
+      title: "Keluar dari Web Auditor?",
+      text: "Sesi administrator akan diakhiri.",
+      confirmText: "Logout",
+    });
+    if (!confirmed) return;
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
     router.replace("/login");
     router.refresh();

@@ -6,6 +6,7 @@ import {
   Bug,
   Clock,
   Code2,
+  Copy,
   FileText,
   LoaderCircle,
   Monitor,
@@ -19,6 +20,7 @@ import {
 } from "lucide-react";
 import { checkedLabel, scoreTone, type Project } from "@/lib/types";
 import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
+import { Toast } from "@/lib/swal";
 
 type DebugTab = "bugs" | "tester" | "preview";
 type Device = "desktop" | "tablet" | "mobile";
@@ -84,6 +86,16 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
     }
   }
 
+  async function copyProjectUrl() {
+    if (!project) return;
+    try {
+      await navigator.clipboard.writeText(project.url);
+      void Toast.fire({ icon: "success", title: "Kode berhasil disalin" });
+    } catch {
+      void Toast.fire({ icon: "error", title: "Gagal menyalin URL proyek" });
+    }
+  }
+
   if (projects.length === 0) {
     return (
       <div className="rounded-lg border border-dashed border-white/[0.08] p-12 text-center text-sm text-zinc-500">
@@ -122,6 +134,12 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
               </span>
             )}
             <button
+              onClick={() => void copyProjectUrl()}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
+            >
+              <Copy className="size-3.5" /> Copy URL
+            </button>
+            <button
               onClick={() => downloadMarkdownReport(project)}
               className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
             >
@@ -130,7 +148,7 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
             <button
               onClick={() => {
                 try { openPrintablePdfReport(project); }
-                catch (err) { window.alert(err instanceof Error ? err.message : "Gagal membuka laporan PDF"); }
+                catch (err) { void Toast.fire({ icon: "error", title: err instanceof Error ? err.message : "Gagal membuka laporan PDF" }); }
               }}
               className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
             >
