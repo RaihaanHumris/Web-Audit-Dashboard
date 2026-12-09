@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
 import { LoaderCircle, Plus, Trash2 } from "lucide-react";
 import type { LogEntry, LogKind, Project } from "@/lib/types";
 
@@ -24,23 +24,27 @@ export default function DeployLog({ projects }: Props) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const load = useCallback(async () => {
-    setLoading(true);
-    try {
-      const res = await fetch("/api/logs", { cache: "no-store" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal memuat log");
-      setLogs(Array.isArray(data) ? (data as LogEntry[]) : []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Gagal memuat log");
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
   useEffect(() => {
-    void load();
-  }, [load]);
+    let cancelled = false;
+    fetch("/api/logs", { cache: "no-store" })
+      .then(async (res) => {
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error ?? "Gagal memuat log");
+        return Array.isArray(data) ? (data as LogEntry[]) : [];
+      })
+      .then((data) => {
+        if (!cancelled) setLogs(data);
+      })
+      .catch((err: unknown) => {
+        if (!cancelled) setError(err instanceof Error ? err.message : "Gagal memuat log");
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   async function submit(event: React.FormEvent) {
     event.preventDefault();

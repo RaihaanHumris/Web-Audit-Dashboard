@@ -90,6 +90,7 @@ export default function Sidebar({
                     onClose();
                   }}
                   aria-current={active ? "page" : undefined}
+                  title={label}
                   className={`flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-left text-[13px] transition ${
                     active
                       ? "bg-white/[0.06] font-medium text-zinc-50"
