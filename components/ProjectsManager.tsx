@@ -5,8 +5,10 @@ import {
   CheckCircle2,
   Clock,
   ExternalLink,
+  FileText,
   LoaderCircle,
   Plus,
+  Printer,
   RefreshCw,
   Rocket,
   CloudDownload,
@@ -15,6 +17,7 @@ import {
   XCircle,
 } from "lucide-react";
 import { checkedLabel, hostOf, type Project } from "@/lib/types";
+import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
 
 type Filter = "all" | "fix" | "healthy";
 
@@ -337,6 +340,25 @@ export default function ProjectsManager({
                   {checkedLabel(project.lastChecked)}
                 </span>
                 <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => downloadMarkdownReport(project)}
+                    title="Unduh laporan Markdown"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-2.5 py-1.5 text-xs font-medium transition hover:border-white/25 hover:bg-white/[0.06]"
+                  >
+                    <FileText className="size-3.5" />
+                    Export .MD
+                  </button>
+                  <button
+                    onClick={() => {
+                      try { openPrintablePdfReport(project); }
+                      catch (err) { window.alert(err instanceof Error ? err.message : "Gagal membuka laporan PDF"); }
+                    }}
+                    title="Cetak atau simpan sebagai PDF"
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-2.5 py-1.5 text-xs font-medium transition hover:border-white/25 hover:bg-white/[0.06]"
+                  >
+                    <Printer className="size-3.5" />
+                    Export PDF
+                  </button>
                   <button
                     onClick={() => onScan(project)}
                     disabled={busy}

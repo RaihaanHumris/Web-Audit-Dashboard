@@ -23,9 +23,15 @@ export async function POST(request: Request) {
 
   const adminEmail = process.env.ADMIN_EMAIL ?? "";
   const adminPassword = process.env.ADMIN_PASSWORD ?? "";
-  if (!adminEmail || !adminPassword) {
+  const authSecret = process.env.AUTH_SECRET?.trim();
+  const missing = [
+    !adminEmail.trim() && "ADMIN_EMAIL",
+    !adminPassword && "ADMIN_PASSWORD",
+    !authSecret && "AUTH_SECRET",
+  ].filter(Boolean);
+  if (missing.length > 0) {
     return Response.json(
-      { error: "ADMIN_EMAIL dan ADMIN_PASSWORD belum diset di .env.local" },
+      { error: `Environment variable ${missing.join(", ")} belum dikonfigurasi di Vercel.` },
       { status: 500 },
     );
   }

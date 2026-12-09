@@ -6,9 +6,11 @@ import {
   Bug,
   Clock,
   Code2,
+  FileText,
   LoaderCircle,
   Monitor,
   Play,
+  Printer,
   ShieldCheck,
   Smartphone,
   SquareArrowOutUpRight,
@@ -16,6 +18,7 @@ import {
   X,
 } from "lucide-react";
 import { checkedLabel, scoreTone, type Project } from "@/lib/types";
+import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
 
 type DebugTab = "bugs" | "tester" | "preview";
 type Device = "desktop" | "tablet" | "mobile";
@@ -98,7 +101,7 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
           </p>
         </div>
         {project && (
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <select
               value={project.id}
               onChange={(event) => {
@@ -118,6 +121,21 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
                 Skor {project.healthScore}
               </span>
             )}
+            <button
+              onClick={() => downloadMarkdownReport(project)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
+            >
+              <FileText className="size-3.5" /> Export .MD
+            </button>
+            <button
+              onClick={() => {
+                try { openPrintablePdfReport(project); }
+                catch (err) { window.alert(err instanceof Error ? err.message : "Gagal membuka laporan PDF"); }
+              }}
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-2.5 py-2 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
+            >
+              <Printer className="size-3.5" /> Export PDF
+            </button>
           </div>
         )}
       </header>

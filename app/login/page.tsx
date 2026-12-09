@@ -20,14 +20,20 @@ export default function LoginPage() {
     try {
       const res = await fetch("/api/auth/login", {
         method: "POST",
-        headers: { "content-type": "application/json" },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email, password }),
       });
       await readJson<{ ok: boolean }>(res);
       router.replace("/");
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Login gagal");
+      setError(
+        err instanceof TypeError
+          ? "Tidak dapat terhubung ke server. Periksa koneksi internet lalu coba lagi."
+          : err instanceof Error
+            ? err.message
+            : "Login gagal. Silakan coba lagi.",
+      );
       setLoading(false);
     }
   }

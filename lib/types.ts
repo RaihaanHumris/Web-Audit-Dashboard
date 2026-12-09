@@ -11,6 +11,7 @@ export type Project = {
   id: string;
   name: string;
   url: string;
+  stack?: string | null;
   lastChecked: string | null;
   status: number;
   isOnline: boolean;

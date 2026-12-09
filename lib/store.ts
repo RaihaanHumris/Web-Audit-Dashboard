@@ -36,6 +36,7 @@ const toProject = (row: ProjectRow, issues: Issue[]): Project => ({
   id: row.id,
   name: row.name,
   url: row.url,
+  stack: row.stack,
   lastChecked: row.lastChecked ? row.lastChecked.toISOString() : null,
   status: row.status,
   isOnline: row.isOnline,

@@ -6,7 +6,7 @@ export const SESSION_MAX_AGE = 60 * 60 * 24 * 7; // 7 hari
 export type SessionPayload = { email: string };
 
 function secretKey(): Uint8Array {
-  const secret = process.env.AUTH_SECRET;
+  const secret = process.env.AUTH_SECRET?.trim();
   if (!secret) throw new Error("AUTH_SECRET belum diisi di .env.local");
   return new TextEncoder().encode(secret);
 }
