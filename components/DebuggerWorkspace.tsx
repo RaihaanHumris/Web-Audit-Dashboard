@@ -1,0 +1,346 @@
+"use client";
+
+import { useState } from "react";
+import {
+  Bug,
+  Clock,
+  Code2,
+  LoaderCircle,
+  Monitor,
+  Play,
+  ShieldCheck,
+  Smartphone,
+  SquareArrowOutUpRight,
+  Tablet,
+  X,
+} from "lucide-react";
+import { checkedLabel, scoreTone, type Project } from "@/lib/types";
+
+type DebugTab = "bugs" | "tester" | "preview";
+type Device = "desktop" | "tablet" | "mobile";
+
+type DebugResult = {
+  url: string;
+  method: string;
+  status: number;
+  statusText: string;
+  responseTime: number;
+  headers: Record<string, string>;
+  body: string;
+  bodyTruncated?: boolean;
+  error?: string;
+};
+
+const SEVERITY: Record<string, { label: string; className: string }> = {
+  high: { label: "Kritis", className: "bg-red-500/15 text-red-400" },
+  medium: { label: "Sedang", className: "bg-amber-500/15 text-amber-400" },
+  low: { label: "Ringan", className: "bg-sky-500/15 text-sky-400" },
+};
+
+type Props = {
+  projects: Project[];
+  initialProjectId: string | null;
+};
+
+export default function DebuggerWorkspace({ projects, initialProjectId }: Props) {
+  const [selectedId, setSelectedId] = useState<string | null>(initialProjectId);
+  const [tab, setTab] = useState<DebugTab>("bugs");
+  const [testPath, setTestPath] = useState("/");
+  const [testMethod, setTestMethod] = useState<"GET" | "POST">("GET");
+  const [result, setResult] = useState<DebugResult | null>(null);
+  const [testing, setTesting] = useState(false);
+  const [device, setDevice] = useState<Device>("desktop");
+
+  const project = projects.find((p) => p.id === selectedId) ?? projects[0] ?? null;
+
+  async function testRoute() {
+    if (!project) return;
+    setTesting(true);
+    setResult(null);
+    try {
+      const res = await fetch("/api/debug-test", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: project.url, path: testPath || "/", method: testMethod }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error ?? "Test route gagal");
+      setResult(data as DebugResult);
+    } catch (err) {
+      setResult({
+        url: `${project.url}${testPath || "/"}`,
+        method: testMethod,
+        status: 0,
+        statusText: err instanceof Error ? err.message : "Test route gagal",
+        responseTime: 0,
+        headers: {},
+        body: "",
+        error: err instanceof Error ? err.message : undefined,
+      });
+    } finally {
+      setTesting(false);
+    }
+  }
+
+  if (projects.length === 0) {
+    return (
+      <div className="rounded-lg border border-dashed border-white/[0.08] p-12 text-center text-sm text-zinc-500">
+        Belum ada proyek untuk didebug. Tambahkan website di menu Daftar Proyek &amp; Audit.
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-5">
+      <header className="flex flex-wrap items-end justify-between gap-3">
+        <div>
+          <p className="text-sm text-zinc-400">
+            Uji route, telusuri temuan, dan cek tampilan responsif per proyek.
+          </p>
+        </div>
+        {project && (
+          <div className="flex items-center gap-2">
+            <select
+              value={project.id}
+              onChange={(event) => {
+                setSelectedId(event.target.value);
+                setResult(null);
+              }}
+              className="max-w-[220px] rounded-md border border-white/[0.08] bg-zinc-900/40 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-emerald-500/60"
+            >
+              {projects.map((item) => (
+                <option key={item.id} value={item.id}>
+                  {item.name}
+                </option>
+              ))}
+            </select>
+            {project.lastChecked !== null && (
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${scoreTone(project.healthScore)}`}>
+                Skor {project.healthScore}
+              </span>
+            )}
+          </div>
+        )}
+      </header>
+
+      {project && (
+        <div className="flex gap-1 overflow-x-auto border-b border-white/[0.08]">
+          {(
+            [
+              { key: "bugs", label: "Bug & Solusi", icon: Bug },
+              { key: "tester", label: "Live Route Tester", icon: Code2 },
+              { key: "preview", label: "Responsive Preview", icon: Monitor },
+            ] as const
+          ).map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              onClick={() => setTab(key)}
+              className={`inline-flex shrink-0 items-center gap-1.5 border-b-2 px-3 py-2.5 text-sm transition ${
+                tab === key
+                  ? "border-emerald-500 text-zinc-100"
+                  : "border-transparent text-zinc-500 hover:text-zinc-300"
+              }`}
+            >
+              <Icon className="size-4" />
+              {label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {project && tab === "bugs" && (
+        <div className="flex flex-col gap-3">
+          <p className="text-xs text-zinc-500">
+            {project.lastChecked === null
+              ? "Proyek belum pernah dipindai."
+              : `Terakhir dipindai ${checkedLabel(project.lastChecked)} · ${project.issues.length} temuan`}
+          </p>
+          <div className="flex flex-col gap-2">
+            {project.issues.length === 0 ? (
+              <p className="flex items-center gap-2 rounded-md bg-emerald-500/10 px-3 py-3 text-sm text-emerald-400">
+                <ShieldCheck className="size-4" />
+                Tidak ada temuan. Konfigurasi website terlihat sehat.
+              </p>
+            ) : (
+              project.issues.map((issue) => (
+                <div
+                  key={`${issue.type}-${issue.title}`}
+                  className="rounded-md border border-white/[0.07] bg-zinc-900/30 p-3.5"
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <p className="text-sm font-medium text-zinc-100">{issue.title}</p>
+                    <span
+                      className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
+                        SEVERITY[issue.severity]?.className ?? SEVERITY.low.className
+                      }`}
+                    >
+                      {SEVERITY[issue.severity]?.label ?? "Ringan"}
+                    </span>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{issue.solution}</p>
+                </div>
+              ))
+            )}
+          </div>
+        </div>
+      )}
+
+      {project && tab === "tester" && (
+        <div className="flex flex-col gap-4">
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (!testing) testRoute();
+            }}
+            className="flex flex-col gap-2 sm:flex-row"
+          >
+            <input
+              value={testPath}
+              onChange={(event) => setTestPath(event.target.value)}
+              placeholder="/login atau /api/health"
+              className="flex-1 rounded-md border border-white/[0.08] bg-zinc-900/40 px-3 py-2 font-mono text-sm outline-none transition placeholder:text-zinc-500 focus:border-emerald-500/60 focus:ring-2 focus:ring-emerald-500/20"
+            />
+            <div className="flex gap-1 rounded-md border border-white/[0.08] bg-zinc-900/40 p-1">
+              {(["GET", "POST"] as const).map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => setTestMethod(option)}
+                  className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    testMethod === option
+                      ? "bg-white/[0.08] text-zinc-100"
+                      : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+            <button
+              type="submit"
+              disabled={testing}
+              className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-sm font-medium text-emerald-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {testing ? <LoaderCircle className="size-4 animate-spin" /> : <Play className="size-4" />}
+              Test Route
+            </button>
+          </form>
+
+          {result && (
+            <div className="rounded-md border border-white/[0.07] bg-zinc-900/30 p-3.5">
+              <div className="flex flex-wrap items-center gap-3 text-xs">
+                <span
+                  className={`rounded-full px-2 py-0.5 font-mono font-medium ${
+                    result.status === 0
+                      ? "bg-red-500/15 text-red-400"
+                      : result.status < 300
+                        ? "bg-emerald-500/15 text-emerald-400"
+                        : result.status < 500
+                          ? "bg-amber-500/15 text-amber-400"
+                          : "bg-red-500/15 text-red-400"
+                  }`}
+                >
+                  {result.status === 0 ? "ERROR" : `${result.status} ${result.statusText}`}
+                </span>
+                <span className="text-zinc-400">{result.method}</span>
+                <span className="truncate font-mono text-zinc-500">{result.url}</span>
+                {result.responseTime > 0 && (
+                  <span className="inline-flex items-center gap-1 text-zinc-400">
+                    <Clock className="size-3" />
+                    {result.responseTime} ms
+                  </span>
+                )}
+              </div>
+
+              {result.error && (
+                <p className="mt-2 flex items-center gap-2 rounded-lg border border-red-500/30 bg-red-500/10 px-2.5 py-2 text-xs text-red-300">
+                  <X className="size-3.5" />
+                  {result.error}
+                </p>
+              )}
+
+              {Object.keys(result.headers).length > 0 && (
+                <div className="mt-3">
+                  <p className="text-[11px] uppercase tracking-wide text-zinc-500">Header</p>
+                  <ul className="mt-1 space-y-0.5 font-mono text-[11px] text-zinc-400">
+                    {Object.entries(result.headers).map(([key, value]) => (
+                      <li key={key} className="truncate">
+                        <span className="text-zinc-500">{key}:</span> {value}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
+
+              {result.body && (
+                <div className="mt-3">
+                  <p className="text-[11px] uppercase tracking-wide text-zinc-500">
+                    Body {result.bodyTruncated ? "(dipotong)" : ""}
+                  </p>
+                  <pre className="mt-1 max-h-72 overflow-auto whitespace-pre-wrap break-all rounded-lg bg-black/40 p-2.5 text-[11px] leading-relaxed text-zinc-300">
+                    {result.body}
+                  </pre>
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {project && tab === "preview" && (
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex gap-1 rounded-md border border-white/[0.08] bg-zinc-900/40 p-1">
+              {(
+                [
+                  { key: "desktop", label: "Desktop", icon: Monitor },
+                  { key: "tablet", label: "Tablet", icon: Tablet },
+                  { key: "mobile", label: "Mobile", icon: Smartphone },
+                ] as const
+              ).map(({ key, label, icon: Icon }) => (
+                <button
+                  key={key}
+                  onClick={() => setDevice(key)}
+                  className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
+                    device === key ? "bg-white/[0.08] text-zinc-100" : "text-zinc-500 hover:text-zinc-300"
+                  }`}
+                >
+                  <Icon className="size-3.5" />
+                  {label}
+                </button>
+              ))}
+            </div>
+            <a
+              href={project.url}
+              target="_blank"
+              rel="noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-md border border-white/[0.09] px-3 py-1.5 text-xs font-medium text-zinc-300 transition hover:border-white/25 hover:bg-white/[0.06]"
+            >
+              <SquareArrowOutUpRight className="size-3.5" />
+              Buka di Tab Baru
+            </a>
+          </div>
+
+          <div className="overflow-auto rounded-md border border-white/[0.08] bg-zinc-900/30 p-2">
+            <iframe
+              key={`${project.id}-${device}`}
+              src={project.url}
+              title={`Preview ${project.name}`}
+              className={`mx-auto block h-[65vh] rounded-lg bg-white ${
+                device === "desktop"
+                  ? "w-full"
+                  : device === "tablet"
+                    ? "w-[768px] max-w-full"
+                    : "w-[390px] max-w-full"
+              }`}
+            />
+          </div>
+          <p className="text-[11px] text-zinc-500">
+            Kalau preview kosong, situs memblokir iframe lewat X-Frame-Options atau CSP frame-ancestors.
+            Pakai tombol Buka di Tab Baru.
+          </p>
+        </div>
+      )}
+    </div>
+  );
+}

@@ -20,6 +20,9 @@
 # production
 /build
 
+# data lokal (runtime)
+/data
+
 # misc
 .DS_Store
 *.pem
