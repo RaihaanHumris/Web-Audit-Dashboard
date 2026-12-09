@@ -10,6 +10,14 @@ export async function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
+  if (pathname.startsWith("/api/")) {
+    const cliApiKey = process.env.CLI_API_KEY;
+    const authorization = request.headers.get("authorization");
+    if (cliApiKey && authorization === `Bearer ${cliApiKey}`) {
+      return NextResponse.next();
+    }
+  }
+
   const token = request.cookies.get(SESSION_COOKIE)?.value;
   const session = token ? await verifySessionToken(token) : null;
   if (session) return NextResponse.next();
