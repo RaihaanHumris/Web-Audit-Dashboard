@@ -1,14 +1,49 @@
 "use client";
 
-import { Bug, LayoutDashboard, ListChecks, Search, ShieldAlert, X, type LucideIcon } from "lucide-react";
+import {
+  Activity,
+  Bug,
+  Gauge,
+  LayoutDashboard,
+  ListChecks,
+  LoaderCircle,
+  ScrollText,
+  Search,
+  Settings2,
+  ShieldAlert,
+  X,
+  Zap,
+  type LucideIcon,
+} from "lucide-react";
 import type { View } from "@/lib/types";
 
-const MENU: { key: View; label: string; icon: LucideIcon }[] = [
-  { key: "overview", label: "Dashboard Overview", icon: LayoutDashboard },
-  { key: "projects", label: "Daftar Proyek & Audit", icon: ListChecks },
-  { key: "debugger", label: "Live Debugger & Tester", icon: Bug },
-  { key: "seo", label: "SEO & Meta Analyzer", icon: Search },
-  { key: "reports", label: "Laporan Celah Keamanan", icon: ShieldAlert },
+type Badge = "projects" | "issues";
+
+const SECTIONS: { title: string; items: { key: View; label: string; icon: LucideIcon; badge?: Badge }[] }[] = [
+  {
+    title: "Monitoring",
+    items: [
+      { key: "overview", label: "Dashboard Overview", icon: LayoutDashboard },
+      { key: "projects", label: "Daftar Proyek & Audit", icon: ListChecks, badge: "projects" },
+      { key: "ssl", label: "Uptime & SSL Monitor", icon: Activity },
+    ],
+  },
+  {
+    title: "Debugging & Optimasi",
+    items: [
+      { key: "debugger", label: "Live Debugger & Tester", icon: Bug },
+      { key: "seo", label: "SEO & Meta Analyzer", icon: Search },
+      { key: "speed", label: "Speed & Asset Inspector", icon: Gauge },
+    ],
+  },
+  {
+    title: "Keamanan & Log",
+    items: [
+      { key: "reports", label: "Laporan Celah Keamanan", icon: ShieldAlert, badge: "issues" },
+      { key: "logs", label: "Deployment & Bug Log", icon: ScrollText },
+      { key: "settings", label: "Pengaturan & Otomasi", icon: Settings2 },
+    ],
+  },
 ];
 
 type Props = {
@@ -17,32 +52,69 @@ type Props = {
   open: boolean;
   onClose: () => void;
   projectCount: number;
+  issueCount: number;
+  lastAudit: string | null;
+  onScanAll: () => void;
+  scanningAll: boolean;
 };
 
-export default function Sidebar({ view, onChange, open, onClose, projectCount }: Props) {
+export default function Sidebar({
+  view,
+  onChange,
+  open,
+  onClose,
+  projectCount,
+  issueCount,
+  lastAudit,
+  onScanAll,
+  scanningAll,
+}: Props) {
+  const badgeValue = (badge: Badge) => (badge === "projects" ? projectCount : issueCount);
+
   const nav = (
-    <nav className="flex flex-col gap-0.5 p-2">
-      {MENU.map(({ key, label, icon: Icon }) => {
-        const active = view === key;
-        return (
-          <button
-            key={key}
-            onClick={() => {
-              onChange(key);
-              onClose();
-            }}
-            aria-current={active ? "page" : undefined}
-            className={`flex items-center gap-2.5 rounded-md px-2.5 py-2 text-left text-sm transition ${
-              active
-                ? "bg-white/[0.06] font-medium text-zinc-50"
-                : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
-            }`}
-          >
-            <Icon className={`size-4 shrink-0 ${active ? "text-emerald-400" : "text-zinc-500"}`} />
-            <span className="truncate">{label}</span>
-          </button>
-        );
-      })}
+    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-2">
+      {SECTIONS.map((section) => (
+        <div key={section.title}>
+          <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
+            {section.title}
+          </p>
+          <div className="flex flex-col gap-0.5">
+            {section.items.map(({ key, label, icon: Icon, badge }) => {
+              const active = view === key;
+              const count = badge ? badgeValue(badge) : 0;
+              return (
+                <button
+                  key={key}
+                  onClick={() => {
+                    onChange(key);
+                    onClose();
+                  }}
+                  aria-current={active ? "page" : undefined}
+                  className={`flex items-center gap-2.5 rounded-md px-2.5 py-[7px] text-left text-[13px] transition ${
+                    active
+                      ? "bg-white/[0.06] font-medium text-zinc-50"
+                      : "text-zinc-400 hover:bg-white/[0.04] hover:text-zinc-100"
+                  }`}
+                >
+                  <Icon className={`size-4 shrink-0 ${active ? "text-emerald-400" : "text-zinc-500"}`} />
+                  <span className="truncate">{label}</span>
+                  {badge && count > 0 && (
+                    <span
+                      className={`ml-auto shrink-0 rounded-full px-1.5 py-0.5 text-[10px] tabular-nums ${
+                        badge === "issues"
+                          ? "bg-amber-500/15 text-amber-300 ring-1 ring-inset ring-amber-500/25"
+                          : "bg-white/[0.06] text-zinc-300 ring-1 ring-inset ring-white/[0.08]"
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      ))}
     </nav>
   );
 
@@ -60,11 +132,20 @@ export default function Sidebar({ view, onChange, open, onClose, projectCount }:
   const footer = (
     <div className="mt-auto border-t border-white/[0.06] p-3">
       <div className="flex items-center justify-between px-1 text-[11px]">
-        <span className="text-zinc-500">Proyek tersimpan</span>
-        <span className="font-medium tabular-nums text-zinc-300">{projectCount}</span>
+        <span className="text-zinc-500">Audit terakhir</span>
+        <span className="tabular-nums text-zinc-400">{lastAudit ?? "belum ada"}</span>
       </div>
+      <button
+        type="button"
+        onClick={onScanAll}
+        disabled={scanningAll || projectCount === 0}
+        className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/[0.08] px-2 py-1.5 text-[12px] font-medium text-emerald-300 transition hover:bg-emerald-500/[0.14] disabled:opacity-40"
+      >
+        {scanningAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+        Quick Scan All
+      </button>
       <p className="mt-2 flex items-center justify-between px-1 text-[11px] text-zinc-600">
-        <span>Web Auditor v1.0</span>
+        <span>Web Auditor v1.1</span>
         <span className="inline-flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-emerald-500" />
           lokal

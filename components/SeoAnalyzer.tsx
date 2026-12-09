@@ -2,7 +2,7 @@
 
 /* eslint-disable @next/next/no-img-element */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Check,
   CheckCircle2,
@@ -70,6 +70,7 @@ export default function SeoAnalyzer({ projects }: Props) {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const codeRef = useRef<HTMLElement>(null);
 
   async function analyze(event: React.FormEvent) {
     event.preventDefault();
@@ -97,11 +98,32 @@ export default function SeoAnalyzer({ projects }: Props) {
     if (!result) return;
     try {
       await navigator.clipboard.writeText(result.metaTags);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
     } catch {
-      setError("Clipboard tidak tersedia, salin manual dari kotak kode.");
+      // Clipboard API butuh secure context + izin; fallback textarea untuk browser lain.
+      const el = document.createElement("textarea");
+      el.value = result.metaTags;
+      el.setAttribute("readonly", "");
+      el.style.position = "fixed";
+      el.style.opacity = "0";
+      document.body.appendChild(el);
+      el.select();
+      const ok = document.execCommand("copy");
+      el.remove();
+      if (!ok) {
+        // Pilih teksnya supaya pengguna tinggal Ctrl+C.
+        const range = document.createRange();
+        if (codeRef.current) {
+          range.selectNodeContents(codeRef.current);
+          const selection = window.getSelection();
+          selection?.removeAllRanges();
+          selection?.addRange(range);
+        }
+        setError("Clipboard diblokir browser — teks sudah terpilih, tekan Ctrl+C.");
+        return;
+      }
     }
+    setCopied(true);
+    setTimeout(() => setCopied(false), 1800);
   }
 
   const target = (() => {
@@ -212,7 +234,7 @@ export default function SeoAnalyzer({ projects }: Props) {
             />
           </section>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
             <section className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4">
               <h2 className="text-sm font-medium text-zinc-200">Google SERP Preview</h2>
               <p className="text-[11px] text-zinc-600">Simulasi hasil pencarian desktop.</p>
@@ -268,7 +290,7 @@ export default function SeoAnalyzer({ projects }: Props) {
             </section>
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-2">
+          <div className="grid items-start gap-4 lg:grid-cols-2">
             <section className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4">
               <h2 className="text-sm font-medium text-zinc-200">Checklist Teknis</h2>
               <ul className="mt-1 divide-y divide-white/[0.06]">
@@ -327,8 +349,8 @@ export default function SeoAnalyzer({ projects }: Props) {
               <p className="text-[11px] text-zinc-600">
                 Tempel di <code className="text-zinc-400">&lt;head&gt;</code>; nilai yang sudah benar dipertahankan.
               </p>
-              <pre className="mt-3 max-h-80 overflow-auto rounded-md border border-white/[0.06] bg-black/40 p-3 text-[11px] leading-relaxed text-zinc-300">
-                <code>{result.metaTags}</code>
+              <pre className="mt-3 max-h-80 overflow-y-auto whitespace-pre-wrap break-words rounded-md border border-white/[0.06] bg-black/40 p-3 text-[11px] leading-relaxed text-zinc-300">
+                <code ref={codeRef}>{result.metaTags}</code>
               </pre>
             </section>
           </div>

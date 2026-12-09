@@ -7,9 +7,13 @@ import type { View } from "@/lib/types";
 const TITLES: Record<View, string> = {
   overview: "Dashboard Overview",
   projects: "Daftar Proyek & Audit",
+  ssl: "Uptime & SSL Monitor",
   debugger: "Live Debugger & Tester",
   seo: "SEO & Meta Analyzer",
+  speed: "Speed & Asset Inspector",
   reports: "Laporan Celah Keamanan",
+  logs: "Deployment & Bug Log",
+  settings: "Pengaturan & Otomasi",
 };
 
 type Props = {

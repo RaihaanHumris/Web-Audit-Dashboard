@@ -39,6 +39,7 @@ type Props = {
   projects: Project[];
   onManage: () => void;
   onDebug: (project: Project) => void;
+  responseThreshold?: number;
 };
 
 function ChartEmpty({ onAdd }: { onAdd: () => void }) {
@@ -76,7 +77,7 @@ function ChartEmpty({ onAdd }: { onAdd: () => void }) {
   );
 }
 
-export default function OverviewDashboard({ projects, onManage, onDebug }: Props) {
+export default function OverviewDashboard({ projects, onManage, onDebug, responseThreshold = 1500 }: Props) {
   const scanned = projects.filter((p) => p.lastChecked !== null);
 
   const summary = useMemo(() => {
@@ -290,7 +291,13 @@ export default function OverviewDashboard({ projects, onManage, onDebug }: Props
                         <p className="truncate text-zinc-200">{project.name}</p>
                         <p className="truncate text-[11px] text-zinc-500">{hostOf(project.url)}</p>
                       </td>
-                      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums text-zinc-300">
+                      <td
+                        className={`whitespace-nowrap px-4 py-2.5 text-right tabular-nums ${
+                          project.lastChecked !== null && project.responseTime > responseThreshold
+                            ? "text-amber-400"
+                            : "text-zinc-300"
+                        }`}
+                      >
                         {project.lastChecked === null ? "—" : `${project.responseTime} ms`}
                       </td>
                       <td className="whitespace-nowrap px-4 py-2.5 text-right">

@@ -21,7 +21,65 @@ export type Project = {
 
 export type AuditResult = Omit<Project, "id" | "name" | "url">;
 
-export type View = "overview" | "projects" | "debugger" | "seo" | "reports";
+export type View =
+  | "overview"
+  | "projects"
+  | "ssl"
+  | "debugger"
+  | "seo"
+  | "speed"
+  | "reports"
+  | "logs"
+  | "settings";
+
+export type SslReport = {
+  host: string;
+  https: boolean;
+  protocol: string | null;
+  issuer: string | null;
+  subject: string | null;
+  validFrom: string | null;
+  validTo: string | null;
+  daysRemaining: number | null;
+  authorized: boolean | null;
+  latencies: number[];
+  error: string | null;
+};
+
+export type SpeedReport = {
+  url: string;
+  status: number;
+  responseTime: number;
+  htmlBytes: number;
+  scripts: number;
+  stylesheets: number;
+  images: number;
+  inlineScriptBytes: number;
+  heavyImages: { src: string; bytes: number }[];
+  suggestions: string[];
+};
+
+export type LogKind = "deploy" | "bug" | "todo";
+
+export type LogEntry = {
+  id: string;
+  projectId: string;
+  kind: LogKind;
+  message: string;
+  createdAt: string;
+};
+
+export type AppSettings = {
+  intervalMinutes: number;
+  responseThresholdMs: number;
+  webhookUrl: string;
+};
+
+export const DEFAULT_SETTINGS: AppSettings = {
+  intervalMinutes: 0,
+  responseThresholdMs: 1500,
+  webhookUrl: "",
+};
 
 // Kategori ringkas untuk grafik distribusi temuan.
 export function issueCategory(issue: Issue): "Security" | "Performance" | "SEO" | "Broken Links" {

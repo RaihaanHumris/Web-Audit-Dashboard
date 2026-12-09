@@ -1,14 +1,18 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Sidebar from "@/components/Sidebar";
 import Topbar from "@/components/Topbar";
 import OverviewDashboard from "@/components/OverviewDashboard";
 import ProjectsManager from "@/components/ProjectsManager";
 import DebuggerWorkspace from "@/components/DebuggerWorkspace";
 import SeoAnalyzer from "@/components/SeoAnalyzer";
+import SpeedInspector from "@/components/SpeedInspector";
+import SslMonitor from "@/components/SslMonitor";
 import SecurityReport from "@/components/SecurityReport";
-import type { Project, View } from "@/lib/types";
+import DeployLog from "@/components/DeployLog";
+import SettingsAutomation from "@/components/SettingsAutomation";
+import { checkedLabel, DEFAULT_SETTINGS, type AppSettings, type Project, type View } from "@/lib/types";
 
 export default function Home() {
   const [view, setView] = useState<View>("overview");
@@ -19,6 +23,7 @@ export default function Home() {
   const [scanning, setScanning] = useState<string[]>([]);
   const [scanningAll, setScanningAll] = useState(false);
   const [debugTarget, setDebugTarget] = useState<string | null>(null);
+  const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
     fetch("/api/projects")
@@ -26,6 +31,10 @@ export default function Home() {
       .then((data: Project[]) => setProjects(data))
       .catch(() => setError("Gagal memuat daftar proyek"))
       .finally(() => setLoading(false));
+    fetch("/api/settings")
+      .then((res) => res.json())
+      .then((data: AppSettings) => setSettings(data))
+      .catch(() => {});
   }, []);
 
   async function addProject(name: string, url: string) {
@@ -58,6 +67,16 @@ export default function Home() {
       const data = await res.json();
       if (!res.ok) throw new Error(data.error ?? "Gagal memindai");
       setProjects((prev) => prev.map((p) => (p.id === data.id ? (data as Project) : p)));
+      if (settings.webhookUrl && (data as Project).responseTime > settings.responseThresholdMs) {
+        void fetch("/api/webhook-test", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            url: settings.webhookUrl,
+            message: `⚠️ ${project.name} lambat: ${(data as Project).responseTime} ms (ambang ${settings.responseThresholdMs} ms)`,
+          }),
+        }).catch(() => {});
+      }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal memindai");
     } finally {
@@ -91,6 +110,24 @@ export default function Home() {
     setView("debugger");
   }
 
+  // Auto-scan mengikuti interval di Pengaturan & Otomasi selama tab terbuka.
+  const scanAllRef = useRef(scanAll);
+  useEffect(() => {
+    scanAllRef.current = scanAll;
+  });
+  useEffect(() => {
+    if (!settings.intervalMinutes) return;
+    const timer = setInterval(() => void scanAllRef.current(), settings.intervalMinutes * 60_000);
+    return () => clearInterval(timer);
+  }, [settings.intervalMinutes]);
+
+  const lastAudit =
+    projects.reduce<string | null>((latest, project) => {
+      if (!project.lastChecked) return latest;
+      return !latest || project.lastChecked > latest ? project.lastChecked : latest;
+    }, null) ?? null;
+  const issueCount = projects.reduce((sum, project) => sum + project.issues.length, 0);
+
   return (
     <div className="flex min-h-screen bg-zinc-950 text-zinc-100">
       <Sidebar
@@ -99,6 +136,10 @@ export default function Home() {
         open={sidebarOpen}
         onClose={() => setSidebarOpen(false)}
         projectCount={projects.length}
+        issueCount={issueCount}
+        lastAudit={lastAudit ? checkedLabel(lastAudit) : null}
+        onScanAll={scanAll}
+        scanningAll={scanningAll}
       />
 
       <div className="flex min-w-0 flex-1 flex-col">
@@ -110,6 +151,7 @@ export default function Home() {
               projects={projects}
               onManage={() => setView("projects")}
               onDebug={openDebugger}
+              responseThreshold={settings.responseThresholdMs}
             />
           )}
           {view === "projects" && (
@@ -126,6 +168,7 @@ export default function Home() {
               onDebug={openDebugger}
             />
           )}
+          {view === "ssl" && <SslMonitor projects={projects} />}
           {view === "debugger" && (
             <DebuggerWorkspace
               key={debugTarget ?? "default"}
@@ -134,7 +177,10 @@ export default function Home() {
             />
           )}
           {view === "seo" && <SeoAnalyzer projects={projects} />}
+          {view === "speed" && <SpeedInspector projects={projects} />}
           {view === "reports" && <SecurityReport projects={projects} />}
+          {view === "logs" && <DeployLog projects={projects} />}
+          {view === "settings" && <SettingsAutomation settings={settings} onSaved={setSettings} />}
         </main>
       </div>
     </div>

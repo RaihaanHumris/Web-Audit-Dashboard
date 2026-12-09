@@ -1,6 +1,15 @@
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type { AuditResult, Issue, Project, Severity } from "@/lib/types";
+import type {
+  AppSettings,
+  AuditResult,
+  Issue,
+  LogEntry,
+  LogKind,
+  Project,
+  Severity,
+} from "@/lib/types";
+import { DEFAULT_SETTINGS } from "@/lib/types";
 
 export type { AuditResult, Issue, Project, Severity } from "@/lib/types";
 
@@ -80,4 +89,75 @@ export function updateProject(id: string, result: AuditResult): Promise<Project 
     await writeFileSafe(projects);
     return projects[index];
   });
+}
+
+// ---------- log & settings (file terpisah, antrean yang sama) ----------
+
+const LOGS_FILE = path.join(DATA_DIR, "logs.json");
+const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
+
+async function readArray<T>(file: string): Promise<T[]> {
+  try {
+    const parsed = JSON.parse(await readFile(file, "utf8"));
+    return Array.isArray(parsed) ? (parsed as T[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+async function writeJson(file: string, value: unknown) {
+  await mkdir(DATA_DIR, { recursive: true });
+  await writeFile(file, JSON.stringify(value, null, 2), "utf8");
+}
+
+export function listLogs(): Promise<LogEntry[]> {
+  return exclusive(() => readArray<LogEntry>(LOGS_FILE));
+}
+
+export function addLog(input: { projectId: string; kind: LogKind; message: string }): Promise<LogEntry> {
+  return exclusive(async () => {
+    const logs = await readArray<LogEntry>(LOGS_FILE);
+    const entry: LogEntry = {
+      id: crypto.randomUUID(),
+      projectId: input.projectId,
+      kind: input.kind,
+      message: input.message,
+      createdAt: new Date().toISOString(),
+    };
+    logs.unshift(entry);
+    await writeJson(LOGS_FILE, logs.slice(0, 500));
+    return entry;
+  });
+}
+
+export function removeLog(id: string): Promise<boolean> {
+  return exclusive(async () => {
+    const logs = await readArray<LogEntry>(LOGS_FILE);
+    const next = logs.filter((log) => log.id !== id);
+    if (next.length === logs.length) return false;
+    await writeJson(LOGS_FILE, next);
+    return true;
+  });
+}
+
+export function getSettings(): Promise<AppSettings> {
+  return exclusive(readFileSafeSettings);
+}
+
+export function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  return exclusive(async () => {
+    const current = await readFileSafeSettings();
+    const next: AppSettings = { ...current, ...patch };
+    await writeJson(SETTINGS_FILE, next);
+    return next;
+  });
+}
+
+async function readFileSafeSettings(): Promise<AppSettings> {
+  try {
+    const parsed = JSON.parse(await readFile(SETTINGS_FILE, "utf8")) as Partial<AppSettings>;
+    return { ...DEFAULT_SETTINGS, ...parsed };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
 }
