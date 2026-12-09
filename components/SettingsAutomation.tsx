@@ -1,25 +1,47 @@
 "use client";
 
 import { useState } from "react";
-import { LoaderCircle, Save, Send } from "lucide-react";
+import { CloudDownload, LoaderCircle, Save, Send } from "lucide-react";
 import { readJson } from "@/lib/http";
 import type { AppSettings } from "@/lib/types";
 
-type Props = { settings: AppSettings; onSaved: (settings: AppSettings) => void };
+type Props = {
+  settings: AppSettings;
+  onSaved: (settings: AppSettings) => void;
+  onSynced?: () => Promise<unknown>;
+};
 
 const INTERVALS = [0, 15, 30, 60, 120, 360];
 
 type TestResult = { ok: boolean; status: number; detail: string };
 
-export default function SettingsAutomation({ settings, onSaved }: Props) {
+export default function SettingsAutomation({ settings, onSaved, onSynced }: Props) {
   const [intervalMinutes, setIntervalMinutes] = useState(settings.intervalMinutes);
   const [threshold, setThreshold] = useState(String(settings.responseThresholdMs));
   const [webhookUrl, setWebhookUrl] = useState(settings.webhookUrl);
   const [saving, setSaving] = useState(false);
   const [testing, setTesting] = useState(false);
+  const [syncingVercel, setSyncingVercel] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [testResult, setTestResult] = useState<TestResult | null>(null);
+
+  async function syncVercel() {
+    if (syncingVercel) return;
+    setSyncingVercel(true);
+    setError(null);
+    setNotice(null);
+    try {
+      const res = await fetch("/api/vercel/sync", { method: "POST" });
+      const data = await readJson<{ syncedCount: number }>(res);
+      await onSynced?.();
+      setNotice(`${data.syncedCount} proyek baru ditambahkan dari Vercel.`);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Sinkronisasi Vercel gagal");
+    } finally {
+      setSyncingVercel(false);
+    }
+  }
 
   async function save(event: React.FormEvent) {
     event.preventDefault();
@@ -89,6 +111,16 @@ export default function SettingsAutomation({ settings, onSaved }: Props) {
       )}
 
       <section className="divide-y divide-white/[0.08] rounded-lg border border-white/[0.08] bg-zinc-900/40">
+        <div className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="text-sm font-medium text-zinc-200">Vercel Auto-Sync</h2>
+            <p className="mt-1 text-[11px] text-zinc-500">Tambahkan proyek Vercel yang belum terdaftar ke auditor.</p>
+          </div>
+          <button type="button" onClick={() => void syncVercel()} disabled={syncingVercel} className="inline-flex items-center justify-center gap-2 rounded-md border border-white/[0.09] bg-white/[0.03] px-3 py-2 text-sm text-zinc-200 transition hover:bg-white/[0.07] disabled:opacity-50">
+            {syncingVercel ? <LoaderCircle className="size-4 animate-spin" /> : <CloudDownload className="size-4" />}
+            Sinkronisasi Sekarang
+          </button>
+        </div>
         <div className="grid gap-2 px-5 py-4 sm:grid-cols-[220px_1fr] sm:items-center">
           <label htmlFor="interval" className="text-sm text-zinc-300">
             Interval auto-scan

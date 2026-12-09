@@ -73,6 +73,31 @@ export async function addProject(name: string, url: string, stack?: string): Pro
   return toProject(row, []);
 }
 
+export async function syncVercelProject(input: {
+  name: string;
+  url: string;
+  stack: string;
+}): Promise<{ created: boolean; project: Project }> {
+  const [existing] = await db.select().from(projects).where(eq(projects.url, input.url)).limit(1);
+  if (existing) {
+    if (existing.name !== input.name || existing.stack !== input.stack) {
+      const [updated] = await db
+        .update(projects)
+        .set({ name: input.name, stack: input.stack })
+        .where(eq(projects.id, existing.id))
+        .returning();
+      return { created: false, project: toProject(updated, []) };
+    }
+    return { created: false, project: toProject(existing, []) };
+  }
+
+  const [createdRow] = await db
+    .insert(projects)
+    .values({ name: input.name, url: input.url, stack: input.stack })
+    .returning();
+  return { created: true, project: toProject(createdRow, []) };
+}
+
 export async function removeProject(id: string): Promise<boolean> {
   const removed = await db.delete(projects).where(eq(projects.id, id)).returning({ id: projects.id });
   return removed.length > 0;

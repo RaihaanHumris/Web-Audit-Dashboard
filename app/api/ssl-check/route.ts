@@ -3,7 +3,6 @@ import { connect } from "node:tls";
 import { parseTarget } from "@/lib/target";
 import type { SslReport } from "@/lib/types";
 
-export const runtime = "nodejs";
 
 const UA = "Mozilla/5.0 (compatible; WebAuditor/0.1)";
 const TLS_TIMEOUT_MS = 8000;

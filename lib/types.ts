@@ -69,6 +69,13 @@ export type LogEntry = {
   createdAt: string;
 };
 
+export type VercelSyncResult = {
+  syncedCount: number;
+  skippedCount: number;
+  totalVercelProjects: number;
+  newProjects: Project[];
+};
+
 export type AppSettings = {
   intervalMinutes: number;
   responseThresholdMs: number;

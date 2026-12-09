@@ -83,11 +83,19 @@ export default function Home() {
     }
   }
 
-  async function scanAll() {
-    if (scanningAll || projects.length === 0) return;
+  async function refreshProjects(): Promise<Project[]> {
+    const res = await fetch("/api/projects");
+    const data = await readJson<Project[]>(res);
+    setProjects(data);
+    return data;
+  }
+
+  async function scanAll(targetList?: Project[]) {
+    const list = targetList ?? projects;
+    if (scanningAll || list.length === 0) return;
     setScanningAll(true);
     try {
-      await Promise.all(projects.map(scanOne));
+      await Promise.all(list.map(scanOne));
     } finally {
       setScanningAll(false);
     }
@@ -137,6 +145,7 @@ export default function Home() {
         projectCount={projects.length}
         issueCount={issueCount}
         lastAudit={lastAudit ? checkedLabel(lastAudit) : null}
+        onRefresh={refreshProjects}
         onScanAll={scanAll}
         scanningAll={scanningAll}
       />
@@ -162,7 +171,8 @@ export default function Home() {
               scanningAll={scanningAll}
               onAdd={addProject}
               onScan={scanOne}
-              onScanAll={scanAll}
+              onScanAll={() => scanAll()}
+              onRefresh={refreshProjects}
               onRemove={removeProject}
               onDebug={openDebugger}
             />
@@ -179,7 +189,7 @@ export default function Home() {
           {view === "speed" && <SpeedInspector projects={projects} />}
           {view === "reports" && <SecurityReport projects={projects} />}
           {view === "logs" && <DeployLog projects={projects} />}
-          {view === "settings" && <SettingsAutomation settings={settings} onSaved={setSettings} />}
+          {view === "settings" && <SettingsAutomation settings={settings} onSaved={setSettings} onSynced={refreshProjects} />}
         </main>
       </div>
     </div>

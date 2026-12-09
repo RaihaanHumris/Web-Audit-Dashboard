@@ -16,8 +16,9 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { useState } from "react";
 import { useRouter } from "next/navigation";
-import type { View } from "@/lib/types";
+import type { Project, View } from "@/lib/types";
 
 type Badge = "projects" | "issues";
 
@@ -56,7 +57,8 @@ type Props = {
   projectCount: number;
   issueCount: number;
   lastAudit: string | null;
-  onScanAll: () => void;
+  onRefresh: () => Promise<Project[]>;
+  onScanAll: (targetList?: Project[]) => Promise<void>;
   scanningAll: boolean;
 };
 
@@ -68,11 +70,30 @@ export default function Sidebar({
   projectCount,
   issueCount,
   lastAudit,
+  onRefresh,
   onScanAll,
   scanningAll,
 }: Props) {
   const router = useRouter();
+  const [syncing, setSyncing] = useState(false);
   const badgeValue = (badge: Badge) => (badge === "projects" ? projectCount : issueCount);
+
+  async function handleQuickScanAll() {
+    if (scanningAll || syncing) return;
+    setSyncing(true);
+    let latest: Project[] | undefined;
+    try {
+      const syncResponse = await fetch("/api/vercel/sync", { method: "POST" });
+      const syncResult = await syncResponse.json() as { error?: string };
+      if (!syncResponse.ok) throw new Error(syncResult.error || "Sinkronisasi Vercel gagal");
+      latest = await onRefresh().catch(() => undefined);
+    } catch {
+      return;
+    } finally {
+      setSyncing(false);
+    }
+    await onScanAll(latest);
+  }
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
@@ -140,19 +161,19 @@ export default function Sidebar({
   );
 
   const footer = (
-    <div className="mt-auto border-t border-white/[0.06] p-3">
+    <div className="mt-auto border-t border-white/[0.06] p-3 pb-6">
       <div className="flex items-center justify-between px-1 text-[11px]">
         <span className="text-zinc-500">Audit terakhir</span>
         <span className="tabular-nums text-zinc-400">{lastAudit ?? "belum ada"}</span>
       </div>
       <button
         type="button"
-        onClick={onScanAll}
-        disabled={scanningAll || projectCount === 0}
+        onClick={() => void handleQuickScanAll()}
+        disabled={scanningAll || syncing}
         className="mt-2.5 inline-flex w-full items-center justify-center gap-1.5 rounded-md border border-emerald-500/25 bg-emerald-500/[0.08] px-2 py-1.5 text-[12px] font-medium text-emerald-300 transition hover:bg-emerald-500/[0.14] disabled:opacity-40"
       >
-        {scanningAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
-        Quick Scan All
+        {scanningAll || syncing ? <LoaderCircle className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
+        {syncing ? "Menyinkronkan…" : "Quick Scan All"}
       </button>
       <button
         type="button"
