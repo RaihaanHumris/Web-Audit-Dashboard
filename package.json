@@ -3,7 +3,10 @@
   "version": "0.1.0",
   "private": true,
   "bin": {
-    "auditor": "./cli/auditor.mjs"
+    "list": "./cli/list.mjs",
+    "cek": "./cli/cek.mjs",
+    "scan": "./cli/scan.mjs",
+    "sync": "./cli/sync.mjs"
   },
   "scripts": {
     "dev": "next dev",
