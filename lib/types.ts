@@ -47,6 +47,17 @@ export type SslReport = {
   error: string | null;
 };
 
+export type DomainReport = {
+  isSubdomainPlatform: boolean;
+  domain: string | null;
+  status: string;
+  daysRemaining: number | null;
+  expiresAt: string | null;
+  registeredAt: string | null;
+  registrar: string | null;
+  error?: string;
+};
+
 export type SpeedReport = {
   url: string;
   status: number;

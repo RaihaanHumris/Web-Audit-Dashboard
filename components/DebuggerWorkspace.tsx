@@ -14,7 +14,7 @@ import {
   ShieldCheck,
   Smartphone,
   SquareArrowOutUpRight,
-  Tablet,
+  Tablet,     
   X,
 } from "lucide-react";
 import { checkedLabel, scoreTone, type Project } from "@/lib/types";

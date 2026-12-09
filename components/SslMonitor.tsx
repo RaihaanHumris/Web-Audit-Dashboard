@@ -3,9 +3,17 @@
 import { useState } from "react";
 import { LoaderCircle, Lock, ShieldCheck, ShieldX } from "lucide-react";
 import { readJson } from "@/lib/http";
-import type { Project, SslReport } from "@/lib/types";
+import type { DomainReport, Project, SslReport } from "@/lib/types";
 
 type Props = { projects: Project[] };
+type CombinedReport = { project: Project; ssl: SslReport | null; domain: DomainReport | null; sslError: string | null };
+
+function expiryTone(days: number | null): string {
+  if (days === null) return "text-zinc-300";
+  if (days < 15) return "animate-pulse text-red-400";
+  if (days <= 60) return "text-amber-400";
+  return "text-emerald-400";
+}
 
 function Metric({ label, value, hint, tone }: { label: string; value: string; hint?: string; tone?: string }) {
   return (
@@ -20,26 +28,77 @@ function Metric({ label, value, hint, tone }: { label: string; value: string; hi
 export default function SslMonitor({ projects }: Props) {
   const [url, setUrl] = useState(projects[0]?.url ?? "");
   const [report, setReport] = useState<SslReport | null>(null);
+  const [domainReport, setDomainReport] = useState<DomainReport | null>(null);
+  const [allReports, setAllReports] = useState<CombinedReport[]>([]);
   const [loading, setLoading] = useState(false);
+  const [loadingAll, setLoadingAll] = useState(false);
   const [error, setError] = useState<string | null>(null);
+
+  async function checkProject(project: Project): Promise<CombinedReport> {
+    const request = (endpoint: string) => fetch(endpoint, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: project.url }),
+    });
+    const [sslResult, domainResult] = await Promise.allSettled([
+      request("/api/ssl-check").then((res) => readJson<SslReport>(res)),
+      request("/api/domain-check").then((res) => readJson<DomainReport>(res)),
+    ]);
+    return {
+      project,
+      ssl: sslResult.status === "fulfilled" ? sslResult.value : null,
+      domain: domainResult.status === "fulfilled" ? domainResult.value : null,
+      sslError: sslResult.status === "rejected"
+        ? (sslResult.reason instanceof Error ? sslResult.reason.message : "Pemeriksaan SSL gagal")
+        : null,
+    };
+  }
 
   async function check(event: React.FormEvent) {
     event.preventDefault();
-    if (!url.trim() || loading) return;
+    if (!url.trim() || loading || loadingAll) return;
     setLoading(true);
     setError(null);
     setReport(null);
+    setDomainReport(null);
+    setAllReports([]);
+    const selected = projects.find((item) => item.url === url) ?? {
+      id: url,
+      name: url,
+      url,
+      lastChecked: null,
+      status: 0,
+      isOnline: false,
+      responseTime: 0,
+      healthScore: 0,
+      issues: [],
+    };
     try {
-      const res = await fetch("/api/ssl-check", {
-        method: "POST",
-        headers: { "content-type": "application/json" },
-        body: JSON.stringify({ url: url.trim() }),
-      });
-      setReport(await readJson<SslReport>(res));
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Pemeriksaan SSL gagal");
+      const result = await checkProject(selected);
+      setReport(result.ssl);
+      setDomainReport(result.domain);
+      if (!result.ssl && !result.domain) setError(result.sslError || "Pemeriksaan domain gagal");
+      else if (result.sslError) setError(result.sslError);
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function checkAll() {
+    if (projects.length === 0 || loading || loadingAll) return;
+    setLoadingAll(true);
+    setError(null);
+    setReport(null);
+    setDomainReport(null);
+    setAllReports([]);
+    try {
+      const results: CombinedReport[] = [];
+      for (const project of projects) {
+        results.push(await checkProject(project));
+        setAllReports([...results]);
+      }
+    } finally {
+      setLoadingAll(false);
     }
   }
 
@@ -49,12 +108,23 @@ export default function SslMonitor({ projects }: Props) {
     report && report.latencies.length
       ? Math.round(report.latencies.reduce((sum, ms) => sum + ms, 0) / report.latencies.length)
       : null;
+  const expiringDomains = [
+    ...(domainReport ? [{ projectName: projects.find((p) => p.url === url)?.name ?? url, report: domainReport }] : []),
+    ...allReports.flatMap((item) => item.domain ? [{ projectName: item.project.name, report: item.domain }] : []),
+  ].filter((item) => !item.report.isSubdomainPlatform && item.report.daysRemaining !== null && item.report.daysRemaining < 30);
 
   return (
     <div className="flex flex-col gap-5">
       <p className="text-sm text-zinc-400">
-        Pantau protokol HTTPS, masa berlaku sertifikat TLS, dan latensi respons secara berkala.
+        Pantau sertifikat SSL, masa berlaku domain, registrar, dan latensi respons.
       </p>
+
+      {expiringDomains.length > 0 && (
+        <div role="alert" className="rounded-lg border border-red-500/30 bg-red-500/[0.08] px-4 py-3 text-sm text-red-200">
+          <p className="font-semibold">Peringatan: domain segera kedaluwarsa</p>
+          <p className="mt-1 text-xs text-red-200/80">{expiringDomains.map((item) => `${item.projectName} (${item.report.daysRemaining} hari)`).join(" · ")}. Segera perpanjang domain.</p>
+        </div>
+      )}
 
       <form
         onSubmit={check}
@@ -84,7 +154,16 @@ export default function SslMonitor({ projects }: Props) {
           className="inline-flex items-center justify-center gap-2 rounded-md bg-emerald-500 px-4 py-2 text-sm font-semibold text-emerald-950 transition hover:bg-emerald-400 disabled:opacity-50"
         >
           {loading ? <LoaderCircle className="size-4 animate-spin" /> : <Lock className="size-4" />}
-          Cek SSL
+          Cek SSL &amp; Domain
+        </button>
+        <button
+          type="button"
+          onClick={() => void checkAll()}
+          disabled={loading || loadingAll || projects.length === 0}
+          className="inline-flex items-center justify-center gap-2 rounded-md border border-white/[0.09] bg-white/[0.03] px-4 py-2 text-sm font-medium text-zinc-200 transition hover:bg-white/[0.07] disabled:opacity-50"
+        >
+          {loadingAll ? <LoaderCircle className="size-4 animate-spin" /> : null}
+          Cek Semua Proyek
         </button>
       </form>
 
@@ -100,7 +179,7 @@ export default function SslMonitor({ projects }: Props) {
             </span>
             <p className="mt-1 text-sm text-zinc-400">Belum ada pemeriksaan</p>
             <p className="max-w-sm text-xs text-zinc-600">
-              Pilih proyek lalu jalankan cek untuk melihat issuer, masa berlaku, dan latensi.
+              Pilih proyek lalu jalankan cek untuk melihat status SSL dan masa berlaku domain.
             </p>
           </div>
         </div>
@@ -180,6 +259,26 @@ export default function SslMonitor({ projects }: Props) {
             </section>
 
             <section className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4">
+              <h2 className="text-sm font-medium text-zinc-200">Masa Berlaku Domain / WHOIS</h2>
+              {!domainReport ? (
+                <p className="mt-3 text-sm text-zinc-500">Data domain tidak tersedia.</p>
+              ) : domainReport.isSubdomainPlatform ? (
+                <div className="mt-3 rounded-md border border-sky-500/20 bg-sky-500/[0.06] p-3 text-sm text-sky-300">
+                  {domainReport.domain} · Dikelola oleh platform hosting.
+                </div>
+              ) : (
+                <dl className="mt-3 space-y-2 text-sm">
+                  <div className="flex items-start justify-between gap-3"><dt className="text-zinc-500">Root Domain</dt><dd className="text-right text-zinc-200">{domainReport.domain ?? "—"}</dd></div>
+                  <div className="flex items-start justify-between gap-3"><dt className="text-zinc-500">Registrar</dt><dd className="text-right text-zinc-200">{domainReport.registrar ?? "Tidak tersedia"}</dd></div>
+                  <div className="flex items-start justify-between gap-3"><dt className="text-zinc-500">Terdaftar</dt><dd className="text-right text-zinc-200">{domainReport.registeredAt ? new Date(domainReport.registeredAt).toLocaleDateString("id-ID") : "—"}</dd></div>
+                  <div className="flex items-start justify-between gap-3"><dt className="text-zinc-500">Expired Domain</dt><dd className="text-right text-zinc-200">{domainReport.expiresAt ? new Date(domainReport.expiresAt).toLocaleDateString("id-ID") : "—"}</dd></div>
+                  <div className="flex items-start justify-between gap-3"><dt className="text-zinc-500">Sisa Hari</dt><dd className={`text-right font-semibold ${expiryTone(domainReport.daysRemaining)}`}>{domainReport.daysRemaining === null ? domainReport.status : `${domainReport.daysRemaining} hari`}</dd></div>
+                </dl>
+              )}
+              {domainReport?.error && <p className="mt-3 text-xs text-amber-300">{domainReport.error}</p>}
+            </section>
+
+            <section className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4">
               <h2 className="text-sm font-medium text-zinc-200">Riwayat Response Time</h2>
               <p className="text-[11px] text-zinc-600">3 permintaan terakhir saat pemeriksaan.</p>
               <ul className="mt-4 flex flex-col gap-3">
@@ -200,6 +299,27 @@ export default function SslMonitor({ projects }: Props) {
             </section>
           </div>
         </>
+      )}
+
+      {allReports.length > 0 && (
+        <section className="flex flex-col gap-3">
+          <h2 className="text-sm font-semibold text-zinc-200">Hasil Cek Semua Proyek</h2>
+          {allReports.map((item) => (
+            <article key={item.project.id} className="rounded-lg border border-white/[0.08] bg-zinc-900/30 p-4">
+              <h3 className="mb-3 truncate text-sm font-medium text-zinc-100">{item.project.name} <span className="font-normal text-zinc-500">· {item.project.url}</span></h3>
+              <div className="grid gap-3 md:grid-cols-2">
+                <div className="rounded-md border border-white/[0.06] bg-black/20 p-3">
+                  <p className="text-xs font-semibold text-zinc-300">Sertifikat SSL</p>
+                  {item.ssl ? <p className="mt-2 text-xs leading-6 text-zinc-400">Issuer: {item.ssl.issuer ?? "—"}<br />Expired SSL: {item.ssl.validTo ? new Date(item.ssl.validTo).toLocaleDateString("id-ID") : "—"}<br />Sisa: <span className={expiryTone(item.ssl.daysRemaining)}>{item.ssl.daysRemaining === null ? "—" : `${item.ssl.daysRemaining} hari`}</span></p> : <p className="mt-2 text-xs text-red-300">{item.sslError ?? "Data SSL tidak tersedia"}</p>}
+                </div>
+                <div className="rounded-md border border-white/[0.06] bg-black/20 p-3">
+                  <p className="text-xs font-semibold text-zinc-300">Masa Berlaku Domain</p>
+                  {item.domain ? item.domain.isSubdomainPlatform ? <p className="mt-2 text-xs text-sky-300">{item.domain.domain} · Managed by Platform</p> : <p className="mt-2 text-xs leading-6 text-zinc-400">Root: {item.domain.domain ?? "—"}<br />Registrar: {item.domain.registrar ?? "—"}<br />Expired: {item.domain.expiresAt ? new Date(item.domain.expiresAt).toLocaleDateString("id-ID") : "—"}<br />Sisa: <span className={expiryTone(item.domain.daysRemaining)}>{item.domain.daysRemaining === null ? item.domain.status : `${item.domain.daysRemaining} hari`}</span></p> : <p className="mt-2 text-xs text-amber-300">Data domain tidak tersedia</p>}
+                </div>
+              </div>
+            </article>
+          ))}
+        </section>
       )}
     </div>
   );
