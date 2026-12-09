@@ -136,7 +136,7 @@ export default function Home() {
   const issueCount = projects.reduce((sum, project) => sum + project.issues.length, 0);
 
   return (
-    <div className="flex min-h-screen bg-zinc-950 text-zinc-100">
+    <div className="flex min-h-screen items-start bg-zinc-950 text-zinc-100">
       <Sidebar
         view={view}
         onChange={setView}

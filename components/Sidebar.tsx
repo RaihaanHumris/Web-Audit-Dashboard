@@ -102,7 +102,7 @@ export default function Sidebar({
   }
 
   const nav = (
-    <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-2">
+    <nav className="flex-1 overflow-y-auto p-2 flex flex-col gap-5">
       {SECTIONS.map((section) => (
         <div key={section.title}>
           <p className="px-2.5 pb-1.5 text-[11px] font-medium uppercase tracking-wider text-zinc-500">
@@ -161,7 +161,7 @@ export default function Sidebar({
   );
 
   const footer = (
-    <div className="mt-auto border-t border-white/[0.06] p-3 pb-6">
+    <div className="mt-auto shrink-0 border-t border-white/[0.06] p-3 pb-6">
       <div className="flex items-center justify-between px-1 text-[11px]">
         <span className="text-zinc-500">Audit terakhir</span>
         <span className="tabular-nums text-zinc-400">{lastAudit ?? "belum ada"}</span>
@@ -195,7 +195,7 @@ export default function Sidebar({
 
   return (
     <>
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-white/[0.06] bg-[#09090b] lg:flex">
+      <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between overflow-y-auto border-r border-white/[0.06] bg-[#09090b] lg:flex">
         {brand}
         {nav}
         {footer}
