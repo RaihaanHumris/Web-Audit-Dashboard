@@ -7,6 +7,7 @@ import { Toast } from "@/lib/swal";
 type CommandInfo = {
   category: string;
   command: string;
+  example?: string;
   description: string;
 };
 
@@ -22,6 +23,7 @@ const COMMANDS: CommandInfo[] = [
   { category: "Proyek & Temuan", command: "cek project <nama>", description: "Mencari berdasarkan nama atau URL, lalu menampilkan status, skor, latency, serta semua temuan dan solusinya." },
   { category: "Audit", command: "scan project <nama>", description: "Menjalankan audit real-time pada proyek yang cocok dengan nama atau URL; hasil skor dan solusi tampil di terminal." },
   { category: "Audit", command: "scan project semua", description: "Menjalankan audit seluruh proyek secara berurutan dan menampilkan skor serta temuannya." },
+  { category: "Audit", command: "cek tech <nama-proyek>", example: "cek tech kino-cam", description: "Mendeteksi framework, hosting/CDN, analytics, payment gateway, dan SDK pihak ketiga yang aktif berjalan pada website, sekaligus mengecek kebocoran header X-Powered-By." },
   { category: "Integrasi & Konfigurasi", command: "sync project", description: "Memanggil sinkronisasi Vercel pada server online dan melaporkan jumlah proyek baru. Alias: `sync vercel`." },
   { category: "Integrasi & Konfigurasi", command: "cek config --url <url> --key <key>", description: "Menyimpan URL server dan CLI_API_KEY di `~/.web-auditor-cli.json`. Key yang sama harus disetel sebagai CLI_API_KEY di environment Vercel." },
 ];
@@ -100,7 +102,10 @@ export default function CliDocs() {
             <h3 className="border-b border-white/[0.06] px-3 py-2.5 text-[10px] font-semibold uppercase tracking-wider text-emerald-400">{category}</h3>
             {COMMANDS.filter((item) => item.category === category).map((item) => (
               <div key={item.command} className="grid gap-2 border-b border-white/[0.05] px-3 py-3 last:border-b-0 md:grid-cols-[minmax(260px,0.9fr)_1.1fr] md:items-center md:gap-4">
-                <TerminalCommand command={item.command} onCopy={copyCommand} copied={copiedCommand === item.command} />
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  {item.example && <p className="text-[10px] text-zinc-500">Sintaks: <code className="font-mono text-zinc-300">{item.command}</code></p>}
+                  <TerminalCommand command={item.example ?? item.command} onCopy={copyCommand} copied={copiedCommand === (item.example ?? item.command)} />
+                </div>
                 <p className="text-xs leading-relaxed text-zinc-400">{item.description}</p>
               </div>
             ))}
