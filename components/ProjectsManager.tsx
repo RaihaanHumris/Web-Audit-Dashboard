@@ -6,6 +6,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  Cpu,
   ExternalLink,
   FileText,
   Grid2X2,
@@ -84,6 +85,7 @@ type Props = {
   onRefresh: () => Promise<Project[]>;
   onRemove: (project: Project) => Promise<boolean>;
   onDebug: (project: Project) => void;
+  onTech: (project: Project) => void;
 };
 
 export default function ProjectsManager({
@@ -98,6 +100,7 @@ export default function ProjectsManager({
   onRefresh,
   onRemove,
   onDebug,
+  onTech,
 }: Props) {
   const [name, setName] = useState("");
   const [url, setUrl] = useState("");
@@ -375,6 +378,7 @@ export default function ProjectsManager({
                       <div className="flex items-center justify-end gap-1">
                         <button onClick={() => void runScan(project)} disabled={busy} title="Scan ulang" aria-label={`Scan ulang ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07] disabled:opacity-40"><RefreshCw className={`size-3 ${scanning.includes(project.id) ? "animate-spin" : ""}`} /></button>
                         <button onClick={() => onDebug(project)} className="rounded border border-white/[0.08] px-2 py-1.5 text-[10px] text-zinc-300 hover:bg-white/[0.07]">Debug</button>
+                        <button onClick={() => onTech(project)} title="Buka Tech Stack & SDK" aria-label={`Tech Stack ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-sky-300 hover:bg-white/[0.07]"><Cpu className="size-3" /></button>
                         <button onClick={() => exportPdf(project)} title="Export PDF" aria-label={`Export PDF ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07]"><Printer className="size-3" /></button>
                         <button onClick={() => exportMarkdown(project)} title="Export Markdown" aria-label={`Export Markdown ${project.name}`} className="rounded border border-white/[0.08] p-1.5 text-zinc-400 hover:bg-white/[0.07]"><FileText className="size-3" /></button>
                         <button onClick={() => void remove(project)} title="Hapus proyek" aria-label={`Hapus ${project.name}`} className="rounded border border-red-500/20 p-1.5 text-red-400 hover:bg-red-500/10"><Trash2 className="size-3" /></button>
@@ -507,6 +511,12 @@ export default function ProjectsManager({
                   >
                     <ShieldAlert className="size-3.5" />
                     Detail &amp; Debug
+                  </button>
+                  <button
+                    onClick={() => onTech(project)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] px-3 py-1.5 text-xs font-medium text-sky-300 transition hover:border-white/25 hover:bg-white/[0.06]"
+                  >
+                    <Cpu className="size-3.5" /> Tech Stack
                   </button>
                   <button
                     onClick={() => void remove(project)}

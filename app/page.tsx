@@ -25,6 +25,7 @@ export default function Home() {
   const [scanning, setScanning] = useState<string[]>([]);
   const [scanningAll, setScanningAll] = useState(false);
   const [debugTarget, setDebugTarget] = useState<string | null>(null);
+  const [debugTechOpen, setDebugTechOpen] = useState(false);
   const [settings, setSettings] = useState<AppSettings>(DEFAULT_SETTINGS);
 
   useEffect(() => {
@@ -120,6 +121,13 @@ export default function Home() {
 
   function openDebugger(project: Project) {
     setDebugTarget(project.id);
+    setDebugTechOpen(false);
+    setView("debugger");
+  }
+
+  function openTechStack(project: Project) {
+    setDebugTarget(project.id);
+    setDebugTechOpen(true);
     setView("debugger");
   }
 
@@ -181,14 +189,16 @@ export default function Home() {
               onRefresh={refreshProjects}
               onRemove={removeProject}
               onDebug={openDebugger}
+              onTech={openTechStack}
             />
           )}
           {view === "ssl" && <SslMonitor projects={projects} />}
           {view === "debugger" && (
             <DebuggerWorkspace
-              key={debugTarget ?? "default"}
+              key={`${debugTarget ?? "default"}-${debugTechOpen ? "tech" : "bugs"}`}
               projects={projects}
               initialProjectId={debugTarget}
+              initialTab={debugTechOpen ? "tech" : "bugs"}
             />
           )}
           {view === "seo" && <SeoAnalyzer projects={projects} />}

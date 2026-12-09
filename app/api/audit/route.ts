@@ -121,6 +121,17 @@ export async function POST(request: Request) {
   }
 
   if (response) {
+    const poweredBy = response.headers.get("x-powered-by");
+    if (poweredBy) {
+      issues.push({
+        type: "header",
+        severity: "low",
+        title: `Header X-Powered-By terekspos (${poweredBy})`,
+        solution:
+          "Sembunyikan fingerprint framework. Untuk Next.js, tambahkan `poweredByHeader: false` di next.config.ts; untuk Express gunakan `app.disable('x-powered-by')`. Setelah deploy, pastikan respons tidak lagi mengirim header X-Powered-By.",
+      });
+    }
+
     if (target.protocol === "https:" && !response.headers.get("strict-transport-security")) {
       issues.push({
         type: "header",

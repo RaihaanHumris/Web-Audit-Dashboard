@@ -7,6 +7,7 @@ import {
   Clock,
   Code2,
   Copy,
+  Cpu,
   FileText,
   LoaderCircle,
   Monitor,
@@ -21,8 +22,9 @@ import {
 import { checkedLabel, scoreTone, type Project } from "@/lib/types";
 import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
 import { Toast } from "@/lib/swal";
+import type { TechDetection, TechStackReport } from "@/lib/techDetector";
 
-type DebugTab = "bugs" | "tester" | "preview";
+type DebugTab = "bugs" | "tester" | "preview" | "tech";
 type Device = "desktop" | "tablet" | "mobile";
 
 type DebugResult = {
@@ -46,18 +48,40 @@ const SEVERITY: Record<string, { label: string; className: string }> = {
 type Props = {
   projects: Project[];
   initialProjectId: string | null;
+  initialTab?: DebugTab;
 };
 
-export default function DebuggerWorkspace({ projects, initialProjectId }: Props) {
+export default function DebuggerWorkspace({ projects, initialProjectId, initialTab = "bugs" }: Props) {
   const [selectedId, setSelectedId] = useState<string | null>(initialProjectId);
-  const [tab, setTab] = useState<DebugTab>("bugs");
+  const [tab, setTab] = useState<DebugTab>(initialTab);
   const [testPath, setTestPath] = useState("/");
   const [testMethod, setTestMethod] = useState<"GET" | "POST">("GET");
   const [result, setResult] = useState<DebugResult | null>(null);
   const [testing, setTesting] = useState(false);
   const [device, setDevice] = useState<Device>("desktop");
+  const [techReport, setTechReport] = useState<TechStackReport | null>(null);
+  const [scanningTech, setScanningTech] = useState(false);
+  const [techError, setTechError] = useState<string | null>(null);
 
   const project = projects.find((p) => p.id === selectedId) ?? projects[0] ?? null;
+
+  async function scanTechStack() {
+    if (!project || scanningTech) return;
+    setScanningTech(true);
+    setTechError(null);
+    try {
+      const res = await fetch("/api/tech-stack", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ url: project.url }),
+      });
+      setTechReport(await readJson<TechStackReport>(res));
+    } catch (err) {
+      setTechError(err instanceof Error ? err.message : "Tech Stack scan gagal");
+    } finally {
+      setScanningTech(false);
+    }
+  }
 
   async function testRoute() {
     if (!project) return;
@@ -119,6 +143,8 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
               onChange={(event) => {
                 setSelectedId(event.target.value);
                 setResult(null);
+                setTechReport(null);
+                setTechError(null);
               }}
               className="max-w-[220px] rounded-md border border-white/[0.08] bg-zinc-900/40 px-3 py-2 text-sm text-zinc-200 outline-none focus:border-emerald-500/60"
             >
@@ -165,6 +191,7 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
               { key: "bugs", label: "Bug & Solusi", icon: Bug },
               { key: "tester", label: "Live Route Tester", icon: Code2 },
               { key: "preview", label: "Responsive Preview", icon: Monitor },
+              { key: "tech", label: "Tech Stack & SDK", icon: Cpu },
             ] as const
           ).map(({ key, label, icon: Icon }) => (
             <button
@@ -180,6 +207,69 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
               {label}
             </button>
           ))}
+        </div>
+      )}
+
+      {project && tab === "tech" && (
+        <div className="flex flex-col gap-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-semibold text-zinc-100">Tech Stack &amp; Dependency Detector</h2>
+              <p className="mt-1 text-xs text-zinc-500">Deteksi berbasis HTML dan HTTP headers publik dari {project.url}.</p>
+            </div>
+            <button
+              onClick={() => void scanTechStack()}
+              disabled={scanningTech}
+              className="inline-flex items-center gap-2 rounded-md bg-emerald-500 px-3 py-2 text-xs font-semibold text-emerald-950 transition hover:bg-emerald-400 disabled:opacity-50"
+            >
+              {scanningTech ? <LoaderCircle className="size-3.5 animate-spin" /> : <Cpu className="size-3.5" />}
+              Scan Ulang Tech Stack
+            </button>
+          </div>
+
+          {techError && <p className="rounded-md border border-red-500/25 bg-red-500/[0.06] px-3 py-2 text-xs text-red-300">{techError}</p>}
+
+          {!techReport && !scanningTech && !techError && (
+            <div className="rounded-lg border border-dashed border-white/[0.08] bg-zinc-900/20 px-5 py-10 text-center text-sm text-zinc-500">Jalankan scan untuk mendeteksi framework, layanan, analytics, dan library UI.</div>
+          )}
+
+          {techReport && (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-white/[0.08] bg-zinc-900/40 px-4 py-3">
+                <p className="text-xs text-zinc-400">HTTP {techReport.status} <span className="text-zinc-600">·</span> {techReport.technologies.length} teknologi terdeteksi</p>
+                <span className={`rounded-full px-2.5 py-1 text-[11px] font-medium ${techReport.poweredByHidden ? "bg-emerald-500/10 text-emerald-400" : "bg-amber-500/10 text-amber-300"}`}>
+                  X-Powered-By {techReport.poweredByHidden ? "tersembunyi · Aman" : "terekspos · Perlu ditinjau"}
+                </span>
+              </div>
+              {!techReport.poweredByHidden && (
+                <div className="rounded-md border border-amber-500/20 bg-amber-500/[0.06] px-3 py-2 text-xs text-amber-200">
+                  Header framework terdeteksi: {techReport.exposedHeaders.find((item) => item.name.toLowerCase() === "x-powered-by")?.value ?? "X-Powered-By"}. Nonaktifkan dengan <code className="font-mono">poweredByHeader: false</code> di Next.js.
+                </div>
+              )}
+              {techReport.exposedHeaders.some((item) => item.name.toLowerCase() === "server") && (
+                <p className="text-[11px] text-zinc-500">Server header: {techReport.exposedHeaders.filter((item) => item.name.toLowerCase() === "server").map((item) => item.value).join(", ")}</p>
+              )}
+              {techReport.technologies.length === 0 ? (
+                <div className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-5 text-sm text-zinc-500">Tidak ada teknologi yang dapat dikenali dari respons publik ini.</div>
+              ) : (
+                <div className="grid gap-3 md:grid-cols-2">
+                  {[...new Set(techReport.technologies.map((item) => item.category))].map((category) => (
+                    <section key={category} className="rounded-lg border border-white/[0.07] bg-zinc-900/30 p-4">
+                      <h3 className="text-[11px] font-semibold uppercase tracking-wide text-zinc-400">{category}</h3>
+                      <div className="mt-3 flex flex-col gap-2">
+                        {techReport.technologies.filter((item: TechDetection) => item.category === category).map((technology) => (
+                          <div key={technology.name} className="flex items-start justify-between gap-3 rounded-md border border-white/[0.05] bg-black/20 px-3 py-2">
+                            <div><p className="text-sm font-medium text-zinc-100">{technology.name}</p>{technology.detail && <p className="mt-0.5 text-[10px] leading-relaxed text-zinc-500">{technology.detail}</p>}</div>
+                            <span className={`shrink-0 rounded-full px-2 py-0.5 text-[9px] ${technology.confidence === "High" ? "bg-emerald-500/10 text-emerald-400" : "bg-sky-500/10 text-sky-300"}`}>{technology.confidence}</span>
+                          </div>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
+                </div>
+              )}
+            </>
+          )}
         </div>
       )}
 
