@@ -1,15 +1,19 @@
+import { asc, desc, eq, inArray } from "drizzle-orm";
+import { db } from "@/db";
+import { auditIssues, deployLogs, projects, type ProjectRow } from "@/db/schema";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import path from "node:path";
-import type {
-  AppSettings,
-  AuditResult,
-  Issue,
-  LogEntry,
-  LogKind,
-  Project,
-  Severity,
+import {
+  DEFAULT_SETTINGS,
+  issueCategory,
+  type AppSettings,
+  type AuditResult,
+  type Issue,
+  type LogEntry,
+  type LogKind,
+  type Project,
+  type Severity,
 } from "@/lib/types";
-import { DEFAULT_SETTINGS } from "@/lib/types";
 
 export type { AuditResult, Issue, Project, Severity } from "@/lib/types";
 
@@ -20,144 +24,145 @@ export function scoreOf(issues: Issue[]): number {
   return Math.max(0, Math.min(100, 100 - lost));
 }
 
-const DATA_DIR = path.join(process.cwd(), "data");
-const DATA_FILE = path.join(DATA_DIR, "projects.json");
+// Kolom audit_issues menyimpan kategori; `type` di UI diturunkan lagi dari kategori itu.
+const TYPE_BY_CATEGORY: Record<string, string> = {
+  Security: "security",
+  SEO: "seo",
+  Performance: "offline",
+  "Broken Links": "broken-link",
+};
 
-async function readFileSafe(): Promise<Project[]> {
-  try {
-    const parsed = JSON.parse(await readFile(DATA_FILE, "utf8"));
-    return Array.isArray(parsed) ? (parsed as Project[]) : [];
-  } catch {
-    return [];
+const toProject = (row: ProjectRow, issues: Issue[]): Project => ({
+  id: row.id,
+  name: row.name,
+  url: row.url,
+  lastChecked: row.lastChecked ? row.lastChecked.toISOString() : null,
+  status: row.status,
+  isOnline: row.isOnline,
+  responseTime: row.responseTime,
+  healthScore: row.healthScore,
+  issues,
+});
+
+export async function listProjects(): Promise<Project[]> {
+  const rows = await db.select().from(projects).orderBy(asc(projects.createdAt));
+  if (rows.length === 0) return [];
+
+  const issueRows = await db
+    .select()
+    .from(auditIssues)
+    .where(inArray(auditIssues.projectId, rows.map((row) => row.id)));
+
+  const grouped = new Map<string, Issue[]>();
+  for (const issue of issueRows) {
+    const list = grouped.get(issue.projectId) ?? [];
+    list.push({
+      type: TYPE_BY_CATEGORY[issue.category] ?? issue.category.toLowerCase(),
+      severity: issue.severity,
+      title: issue.title,
+      solution: issue.solution,
+    });
+    grouped.set(issue.projectId, list);
   }
+
+  return rows.map((row) => toProject(row, grouped.get(row.id) ?? []));
 }
 
-async function writeFileSafe(projects: Project[]) {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(DATA_FILE, JSON.stringify(projects, null, 2), "utf8");
+export async function addProject(name: string, url: string, stack?: string): Promise<Project> {
+  const [row] = await db.insert(projects).values({ name, url, stack: stack ?? null }).returning();
+  return toProject(row, []);
 }
 
-// ponytail: satu antrean agar scan paralel tidak saling menimpa file.
-// Pindah ke SQLite saat data tumbuh atau butuh query riwayat.
-let tail: Promise<unknown> = Promise.resolve();
-function exclusive<T>(task: () => Promise<T>): Promise<T> {
-  const run = tail.then(task, task);
-  tail = run.catch(() => undefined);
-  return run;
+export async function removeProject(id: string): Promise<boolean> {
+  const removed = await db.delete(projects).where(eq(projects.id, id)).returning({ id: projects.id });
+  return removed.length > 0;
 }
 
-export function listProjects(): Promise<Project[]> {
-  return exclusive(readFileSafe);
-}
+export async function updateProject(id: string, result: AuditResult): Promise<Project | null> {
+  const [row] = await db
+    .update(projects)
+    .set({
+      lastChecked: result.lastChecked ? new Date(result.lastChecked) : null,
+      status: result.status,
+      isOnline: result.isOnline,
+      responseTime: result.responseTime,
+      healthScore: result.healthScore,
+    })
+    .where(eq(projects.id, id))
+    .returning();
 
-export function addProject(name: string, url: string): Promise<Project> {
-  return exclusive(async () => {
-    const projects = await readFileSafe();
-    const project: Project = {
-      id: crypto.randomUUID(),
-      name,
-      url,
-      lastChecked: null,
-      status: 0,
-      isOnline: false,
-      responseTime: 0,
-      healthScore: 0,
-      issues: [],
-    };
-    projects.push(project);
-    await writeFileSafe(projects);
-    return project;
-  });
-}
+  if (!row) return null;
 
-export function removeProject(id: string): Promise<boolean> {
-  return exclusive(async () => {
-    const projects = await readFileSafe();
-    const next = projects.filter((p) => p.id !== id);
-    if (next.length === projects.length) return false;
-    await writeFileSafe(next);
-    return true;
-  });
-}
-
-export function updateProject(id: string, result: AuditResult): Promise<Project | null> {
-  return exclusive(async () => {
-    const projects = await readFileSafe();
-    const index = projects.findIndex((p) => p.id === id);
-    if (index === -1) return null;
-    projects[index] = { ...projects[index], ...result };
-    await writeFileSafe(projects);
-    return projects[index];
-  });
-}
-
-// ---------- log & settings (file terpisah, antrean yang sama) ----------
-
-const LOGS_FILE = path.join(DATA_DIR, "logs.json");
-const SETTINGS_FILE = path.join(DATA_DIR, "settings.json");
-
-async function readArray<T>(file: string): Promise<T[]> {
-  try {
-    const parsed = JSON.parse(await readFile(file, "utf8"));
-    return Array.isArray(parsed) ? (parsed as T[]) : [];
-  } catch {
-    return [];
+  // Temuan diganti utuh tiap scan — riwayat per audit tidak disimpan.
+  await db.delete(auditIssues).where(eq(auditIssues.projectId, id));
+  if (result.issues.length > 0) {
+    await db.insert(auditIssues).values(
+      result.issues.map((issue) => ({
+        projectId: id,
+        category: issueCategory(issue),
+        severity: issue.severity,
+        title: issue.title,
+        solution: issue.solution,
+      })),
+    );
   }
+
+  return toProject(row, result.issues);
 }
 
-async function writeJson(file: string, value: unknown) {
-  await mkdir(DATA_DIR, { recursive: true });
-  await writeFile(file, JSON.stringify(value, null, 2), "utf8");
+// ---------- deploy log ----------
+
+export async function listLogs(): Promise<LogEntry[]> {
+  const rows = await db.select().from(deployLogs).orderBy(desc(deployLogs.createdAt)).limit(500);
+  return rows.map((row) => ({
+    id: row.id,
+    projectId: row.projectId,
+    kind: row.type,
+    message: row.note,
+    createdAt: row.createdAt.toISOString(),
+  }));
 }
 
-export function listLogs(): Promise<LogEntry[]> {
-  return exclusive(() => readArray<LogEntry>(LOGS_FILE));
+export async function addLog(input: {
+  projectId: string;
+  kind: LogKind;
+  message: string;
+}): Promise<LogEntry> {
+  const [row] = await db
+    .insert(deployLogs)
+    .values({ projectId: input.projectId, type: input.kind, note: input.message })
+    .returning();
+
+  return {
+    id: row.id,
+    projectId: row.projectId,
+    kind: row.type,
+    message: row.note,
+    createdAt: row.createdAt.toISOString(),
+  };
 }
 
-export function addLog(input: { projectId: string; kind: LogKind; message: string }): Promise<LogEntry> {
-  return exclusive(async () => {
-    const logs = await readArray<LogEntry>(LOGS_FILE);
-    const entry: LogEntry = {
-      id: crypto.randomUUID(),
-      projectId: input.projectId,
-      kind: input.kind,
-      message: input.message,
-      createdAt: new Date().toISOString(),
-    };
-    logs.unshift(entry);
-    await writeJson(LOGS_FILE, logs.slice(0, 500));
-    return entry;
-  });
+export async function removeLog(id: string): Promise<boolean> {
+  const removed = await db.delete(deployLogs).where(eq(deployLogs.id, id)).returning({ id: deployLogs.id });
+  return removed.length > 0;
 }
 
-export function removeLog(id: string): Promise<boolean> {
-  return exclusive(async () => {
-    const logs = await readArray<LogEntry>(LOGS_FILE);
-    const next = logs.filter((log) => log.id !== id);
-    if (next.length === logs.length) return false;
-    await writeJson(LOGS_FILE, next);
-    return true;
-  });
-}
+// ---------- settings (tetap file lokal, di luar cakupan tabel) ----------
 
-export function getSettings(): Promise<AppSettings> {
-  return exclusive(readFileSafeSettings);
-}
+const SETTINGS_FILE = path.join(process.cwd(), "data", "settings.json");
 
-export function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
-  return exclusive(async () => {
-    const current = await readFileSafeSettings();
-    const next: AppSettings = { ...current, ...patch };
-    await writeJson(SETTINGS_FILE, next);
-    return next;
-  });
-}
-
-async function readFileSafeSettings(): Promise<AppSettings> {
+export async function getSettings(): Promise<AppSettings> {
   try {
     const parsed = JSON.parse(await readFile(SETTINGS_FILE, "utf8")) as Partial<AppSettings>;
     return { ...DEFAULT_SETTINGS, ...parsed };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
+}
+
+export async function saveSettings(patch: Partial<AppSettings>): Promise<AppSettings> {
+  const next: AppSettings = { ...(await getSettings()), ...patch };
+  await mkdir(path.dirname(SETTINGS_FILE), { recursive: true });
+  await writeFile(SETTINGS_FILE, JSON.stringify(next, null, 2), "utf8");
+  return next;
 }

@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LoaderCircle, Save, Send } from "lucide-react";
+import { readJson } from "@/lib/http";
 import type { AppSettings } from "@/lib/types";
 
 type Props = { settings: AppSettings; onSaved: (settings: AppSettings) => void };
@@ -32,11 +33,10 @@ export default function SettingsAutomation({ settings, onSaved }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ intervalMinutes, responseThresholdMs: Number(threshold), webhookUrl }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal menyimpan pengaturan");
-      onSaved(data as AppSettings);
-      setThreshold(String((data as AppSettings).responseThresholdMs));
-      setWebhookUrl((data as AppSettings).webhookUrl);
+      const data = await readJson<AppSettings>(res);
+      onSaved(data);
+      setThreshold(String(data.responseThresholdMs));
+      setWebhookUrl(data.webhookUrl);
       setNotice("Pengaturan tersimpan.");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menyimpan pengaturan");
@@ -57,9 +57,7 @@ export default function SettingsAutomation({ settings, onSaved }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: webhookUrl.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Tes webhook gagal");
-      setTestResult(data as TestResult);
+      setTestResult(await readJson<TestResult>(res));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Tes webhook gagal");
     } finally {

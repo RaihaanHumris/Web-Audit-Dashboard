@@ -7,6 +7,7 @@ import {
   LayoutDashboard,
   ListChecks,
   LoaderCircle,
+  LogOut,
   ScrollText,
   Search,
   Settings2,
@@ -15,6 +16,7 @@ import {
   Zap,
   type LucideIcon,
 } from "lucide-react";
+import { useRouter } from "next/navigation";
 import type { View } from "@/lib/types";
 
 type Badge = "projects" | "issues";
@@ -69,7 +71,14 @@ export default function Sidebar({
   onScanAll,
   scanningAll,
 }: Props) {
+  const router = useRouter();
   const badgeValue = (badge: Badge) => (badge === "projects" ? projectCount : issueCount);
+
+  async function logout() {
+    await fetch("/api/auth/logout", { method: "POST" }).catch(() => {});
+    router.replace("/login");
+    router.refresh();
+  }
 
   const nav = (
     <nav className="flex flex-1 flex-col gap-5 overflow-y-auto p-2">
@@ -145,7 +154,15 @@ export default function Sidebar({
         {scanningAll ? <LoaderCircle className="size-3.5 animate-spin" /> : <Zap className="size-3.5" />}
         Quick Scan All
       </button>
-      <p className="mt-2 flex items-center justify-between px-1 text-[11px] text-zinc-600">
+      <button
+        type="button"
+        onClick={() => void logout()}
+        className="mt-2 inline-flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-[12px] text-zinc-400 transition hover:bg-white/[0.04] hover:text-zinc-100"
+      >
+        <LogOut className="size-3.5" />
+        Logout
+      </button>
+      <p className="mt-1 flex items-center justify-between px-1 text-[11px] text-zinc-600">
         <span>Web Auditor v1.1</span>
         <span className="inline-flex items-center gap-1">
           <span className="size-1.5 rounded-full bg-emerald-500" />

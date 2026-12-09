@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { LoaderCircle, Lock, ShieldCheck, ShieldX } from "lucide-react";
+import { readJson } from "@/lib/http";
 import type { Project, SslReport } from "@/lib/types";
 
 type Props = { projects: Project[] };
@@ -34,9 +35,7 @@ export default function SslMonitor({ projects }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: url.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Pemeriksaan SSL gagal");
-      setReport(data as SslReport);
+      setReport(await readJson<SslReport>(res));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pemeriksaan SSL gagal");
     } finally {

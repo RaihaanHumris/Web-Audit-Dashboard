@@ -1,4 +1,5 @@
-"use client";
+"use client";import { readJson } from "@/lib/http";
+
 
 import { useState } from "react";
 import {
@@ -63,9 +64,7 @@ export default function DebuggerWorkspace({ projects, initialProjectId }: Props)
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: project.url, path: testPath || "/", method: testMethod }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Test route gagal");
-      setResult(data as DebugResult);
+      setResult(await readJson<DebugResult>(res));
     } catch (err) {
       setResult({
         url: `${project.url}${testPath || "/"}`,

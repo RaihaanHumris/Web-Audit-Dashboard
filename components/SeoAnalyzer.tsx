@@ -12,6 +12,7 @@ import {
   Share2,
   XCircle,
 } from "lucide-react";
+import { readJson } from "@/lib/http";
 import type { Project } from "@/lib/types";
 import type { SeoReport, SeoProblem } from "@/lib/seo";
 
@@ -84,9 +85,7 @@ export default function SeoAnalyzer({ projects }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: url.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Analisis SEO gagal");
-      setResult(data as Result);
+      setResult(await readJson<Result>(res));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Analisis SEO gagal");
     } finally {

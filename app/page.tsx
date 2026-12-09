@@ -12,6 +12,7 @@ import SslMonitor from "@/components/SslMonitor";
 import SecurityReport from "@/components/SecurityReport";
 import DeployLog from "@/components/DeployLog";
 import SettingsAutomation from "@/components/SettingsAutomation";
+import { readJson } from "@/lib/http";
 import { checkedLabel, DEFAULT_SETTINGS, type AppSettings, type Project, type View } from "@/lib/types";
 
 export default function Home() {
@@ -27,13 +28,13 @@ export default function Home() {
 
   useEffect(() => {
     fetch("/api/projects")
-      .then((res) => res.json())
-      .then((data: Project[]) => setProjects(data))
+      .then((res) => readJson<Project[]>(res))
+      .then((data) => setProjects(data))
       .catch(() => setError("Gagal memuat daftar proyek"))
       .finally(() => setLoading(false));
     fetch("/api/settings")
-      .then((res) => res.json())
-      .then((data: AppSettings) => setSettings(data))
+      .then((res) => readJson<AppSettings>(res))
+      .then((data) => setSettings(data))
       .catch(() => {});
   }, []);
 
@@ -45,9 +46,8 @@ export default function Home() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ name, url }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal menambah proyek");
-      setProjects((prev) => [...prev, data as Project]);
+      const project = await readJson<Project>(res);
+      setProjects((prev) => [...prev, project]);
       return true;
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menambah proyek");
@@ -64,16 +64,15 @@ export default function Home() {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ id: project.id, url: project.url }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal memindai");
-      setProjects((prev) => prev.map((p) => (p.id === data.id ? (data as Project) : p)));
-      if (settings.webhookUrl && (data as Project).responseTime > settings.responseThresholdMs) {
+      const data = await readJson<Project>(res);
+      setProjects((prev) => prev.map((p) => (p.id === data.id ? data : p)));
+      if (settings.webhookUrl && data.responseTime > settings.responseThresholdMs) {
         void fetch("/api/webhook-test", {
           method: "POST",
           headers: { "content-type": "application/json" },
           body: JSON.stringify({
             url: settings.webhookUrl,
-            message: `⚠️ ${project.name} lambat: ${(data as Project).responseTime} ms (ambang ${settings.responseThresholdMs} ms)`,
+            message: `⚠️ ${project.name} lambat: ${data.responseTime} ms (ambang ${settings.responseThresholdMs} ms)`,
           }),
         }).catch(() => {});
       }
@@ -101,7 +100,7 @@ export default function Home() {
     });
     if (!res.ok) {
       setError("Gagal menghapus proyek, daftar dimuat ulang");
-      setProjects(await (await fetch("/api/projects")).json());
+      setProjects(await readJson<Project[]>(await fetch("/api/projects")));
     }
   }
 

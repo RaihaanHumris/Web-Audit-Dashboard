@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { LoaderCircle, Plus, Trash2 } from "lucide-react";
+import { readJson } from "@/lib/http";
 import type { LogEntry, LogKind, Project } from "@/lib/types";
 
 type Props = { projects: Project[] };
@@ -28,9 +29,8 @@ export default function DeployLog({ projects }: Props) {
     let cancelled = false;
     fetch("/api/logs", { cache: "no-store" })
       .then(async (res) => {
-        const data = await res.json();
-        if (!res.ok) throw new Error(data.error ?? "Gagal memuat log");
-        return Array.isArray(data) ? (data as LogEntry[]) : [];
+        const data = await readJson<LogEntry[]>(res);
+        return Array.isArray(data) ? data : [];
       })
       .then((data) => {
         if (!cancelled) setLogs(data);
@@ -57,9 +57,8 @@ export default function DeployLog({ projects }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ projectId, kind, message: message.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Gagal menyimpan log");
-      setLogs((prev) => [data as LogEntry, ...prev]);
+      const entry = await readJson<LogEntry>(res);
+      setLogs((prev) => [entry, ...prev]);
       setMessage("");
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menyimpan log");
@@ -72,10 +71,7 @@ export default function DeployLog({ projects }: Props) {
     setError(null);
     try {
       const res = await fetch(`/api/logs?id=${encodeURIComponent(id)}`, { method: "DELETE" });
-      if (!res.ok) {
-        const data = await res.json().catch(() => ({}));
-        throw new Error(data.error ?? "Gagal menghapus log");
-      }
+      await readJson<{ ok: boolean }>(res);
       setLogs((prev) => prev.filter((log) => log.id !== id));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Gagal menghapus log");

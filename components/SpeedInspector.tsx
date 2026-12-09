@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Gauge, LoaderCircle, Zap } from "lucide-react";
+import { readJson } from "@/lib/http";
 import type { Project, SpeedReport } from "@/lib/types";
 
 type Props = { projects: Project[] };
@@ -36,9 +37,7 @@ export default function SpeedInspector({ projects }: Props) {
         headers: { "content-type": "application/json" },
         body: JSON.stringify({ url: url.trim() }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error ?? "Pemeriksaan kecepatan gagal");
-      setReport(data as SpeedReport);
+      setReport(await readJson<SpeedReport>(res));
     } catch (err) {
       setError(err instanceof Error ? err.message : "Pemeriksaan kecepatan gagal");
     } finally {

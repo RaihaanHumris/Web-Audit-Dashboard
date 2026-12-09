@@ -1,6 +1,9 @@
+import { NextResponse } from "next/server";
 import { connect } from "node:tls";
 import { parseTarget } from "@/lib/target";
 import type { SslReport } from "@/lib/types";
+
+export const runtime = "nodejs";
 
 const UA = "Mozilla/5.0 (compatible; WebAuditor/0.1)";
 const TLS_TIMEOUT_MS = 8000;
@@ -10,55 +13,84 @@ type TlsInfo = Pick<
   "https" | "protocol" | "issuer" | "subject" | "validFrom" | "validTo" | "daysRemaining" | "authorized" | "error"
 >;
 
+const EMPTY_TLS: TlsInfo = {
+  https: false,
+  protocol: null,
+  issuer: null,
+  subject: null,
+  validFrom: null,
+  validTo: null,
+  daysRemaining: null,
+  authorized: null,
+  error: null,
+};
+
 const flat = (value: string | string[] | undefined): string =>
   Array.isArray(value) ? value.join(", ") : (value ?? "");
 
-function inspectTls(host: string): Promise<TlsInfo> {
+// Selalu resolve (tidak pernah reject/throw) supaya route tidak pernah jatuh ke halaman error HTML.
+function inspectTls(hostname: string, port: number): Promise<TlsInfo> {
   return new Promise((resolve) => {
-    const empty: TlsInfo = {
-      https: false,
-      protocol: null,
-      issuer: null,
-      subject: null,
-      validFrom: null,
-      validTo: null,
-      daysRemaining: null,
-      authorized: null,
-      error: null,
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let socket: ReturnType<typeof connect> | undefined;
+
+    const finish = (info: TlsInfo) => {
+      if (settled) return;
+      settled = true;
+      if (timer) clearTimeout(timer);
+      try {
+        socket?.destroy();
+      } catch {
+        // socket sudah tertutup — tidak apa-apa
+      }
+      resolve(info);
     };
 
-    const socket = connect(
-      { host, port: 443, servername: host, rejectUnauthorized: false, timeout: TLS_TIMEOUT_MS },
-      () => {
-        const cert = socket.getPeerCertificate();
-        const protocol = socket.getProtocol();
-        const authorized = socket.authorized;
-        socket.end();
+    try {
+      socket = connect(
+        { host: hostname, port, servername: hostname, rejectUnauthorized: false, timeout: TLS_TIMEOUT_MS },
+        () => {
+          try {
+            const cert = socket?.getPeerCertificate();
+            const protocol = socket?.getProtocol() ?? null;
+            const authorized = socket?.authorized ?? null;
 
-        if (!cert || !cert.valid_to) {
-          resolve({ ...empty, protocol, authorized, error: "Sertifikat tidak dapat dibaca" });
-          return;
-        }
-        const validTo = new Date(cert.valid_to);
-        resolve({
-          https: protocol !== null,
-          protocol,
-          issuer: [flat(cert.issuer?.O), flat(cert.issuer?.CN)].filter(Boolean).join(" · ") || null,
-          subject: flat(cert.subject?.CN) || null,
-          validFrom: cert.valid_from ? new Date(cert.valid_from).toISOString() : null,
-          validTo: validTo.toISOString(),
-          daysRemaining: Math.floor((validTo.getTime() - Date.now()) / 86_400_000),
-          authorized,
-          error: null,
-        });
-      },
-    );
+            if (!cert || !cert.valid_to) {
+              finish({ ...EMPTY_TLS, protocol, authorized, error: "Sertifikat tidak dapat dibaca" });
+              return;
+            }
 
-    socket.on("timeout", () => {
-      socket.destroy();
-      resolve({ ...empty, error: "Koneksi TLS timeout" });
-    });
-    socket.on("error", (error) => resolve({ ...empty, error: error.message }));
+            const validTo = new Date(cert.valid_to);
+            finish({
+              https: protocol !== null,
+              protocol,
+              issuer: [flat(cert.issuer?.O), flat(cert.issuer?.CN)].filter(Boolean).join(" · ") || null,
+              subject: flat(cert.subject?.CN) || null,
+              validFrom: cert.valid_from ? new Date(cert.valid_from).toISOString() : null,
+              validTo: validTo.toISOString(),
+              daysRemaining: Number.isNaN(validTo.getTime())
+                ? null
+                : Math.floor((validTo.getTime() - Date.now()) / 86_400_000),
+              authorized,
+              error: null,
+            });
+          } catch (error) {
+            finish({ ...EMPTY_TLS, error: error instanceof Error ? error.message : "Gagal membaca sertifikat" });
+          }
+        },
+      );
+
+      socket.on("timeout", () => finish({ ...EMPTY_TLS, error: "Koneksi TLS timeout" }));
+      socket.on("error", (error) =>
+        finish({ ...EMPTY_TLS, error: error instanceof Error ? error.message : "Koneksi TLS gagal" }),
+      );
+
+      // Jaring pengaman: koneksi yang menggantung tanpa event tetap ditutup.
+      timer = setTimeout(() => finish({ ...EMPTY_TLS, error: "Pemeriksaan TLS melebihi 8 detik" }), TLS_TIMEOUT_MS);
+    } catch (error) {
+      finish({ ...EMPTY_TLS, error: error instanceof Error ? error.message : "Parameter TLS tidak valid" });
+    }
   });
 }
 
@@ -79,51 +111,65 @@ async function ping(url: URL): Promise<number | null> {
 }
 
 export async function POST(request: Request) {
-  let target: URL;
   try {
-    const body = (await request.json()) as { url?: unknown };
-    if (typeof body?.url !== "string" || !body.url.trim()) {
-      throw new Error("Field 'url' wajib diisi");
+    const body = (await request.json().catch(() => null)) as { url?: unknown } | null;
+    const raw = typeof body?.url === "string" ? body.url.trim() : "";
+    if (!raw) {
+      return NextResponse.json({ error: "Field 'url' wajib diisi" }, { status: 400 });
     }
-    target = parseTarget(body.url.trim());
+
+    let target: URL;
+    try {
+      target = parseTarget(raw);
+    } catch (error) {
+      return NextResponse.json(
+        { error: error instanceof Error ? error.message : "URL tidak valid" },
+        { status: 400 },
+      );
+    }
+
+    // Hanya nama domain murni yang masuk ke tls.connect (tanpa skema/path/port).
+    const hostname = new URL(target.href).hostname;
+    if (!hostname) {
+      return NextResponse.json({ error: "Hostname tidak dapat dibaca dari URL" }, { status: 400 });
+    }
+
+    const port = Number(target.port) || 443;
+    const httpsEnabled = target.protocol === "https:";
+
+    const [tls, latencies] = await Promise.all([
+      httpsEnabled ? inspectTls(hostname, port) : Promise.resolve(EMPTY_TLS),
+      // ponytail: 3 sampel sekuensial = riwayat singkat; simpan historis kalau butuh tren.
+      (async () => {
+        const samples: number[] = [];
+        for (let i = 0; i < 3; i += 1) {
+          const ms = await ping(target);
+          if (ms !== null) samples.push(ms);
+        }
+        return samples;
+      })(),
+    ]);
+
+    const report: SslReport = {
+      host: hostname,
+      https: httpsEnabled && tls.https,
+      protocol: tls.protocol,
+      issuer: tls.issuer,
+      subject: tls.subject,
+      validFrom: tls.validFrom,
+      validTo: tls.validTo,
+      daysRemaining: tls.daysRemaining,
+      authorized: tls.authorized,
+      latencies,
+      error: httpsEnabled ? tls.error : "URL memakai HTTP, bukan HTTPS",
+    };
+
+    return NextResponse.json(report);
   } catch (error) {
-    return Response.json(
-      { error: error instanceof Error ? error.message : "Request tidak valid" },
-      { status: 400 },
+    // Terakhir: apa pun yang gagal tetap JSON, bukan halaman HTML error Next.js.
+    return NextResponse.json(
+      { error: `Pemeriksaan SSL gagal: ${error instanceof Error ? error.message : "kesalahan tidak diketahui"}` },
+      { status: 500 },
     );
   }
-
-  const host = target.hostname;
-  const httpsEnabled = target.protocol === "https:";
-
-  const [tls, latencies] = await Promise.all([
-    httpsEnabled
-      ? inspectTls(host)
-      : Promise.resolve<TlsInfo | null>(null),
-    // ponytail: 3 sampel sekuensial = riwayat singkat; simpan historis kalau butuh tren.
-    (async () => {
-      const samples: number[] = [];
-      for (let i = 0; i < 3; i += 1) {
-        const ms = await ping(target);
-        if (ms !== null) samples.push(ms);
-      }
-      return samples;
-    })(),
-  ]);
-
-  const report: SslReport = {
-    host,
-    https: httpsEnabled && (tls?.https ?? false),
-    protocol: tls?.protocol ?? null,
-    issuer: tls?.issuer ?? null,
-    subject: tls?.subject ?? null,
-    validFrom: tls?.validFrom ?? null,
-    validTo: tls?.validTo ?? null,
-    daysRemaining: tls?.daysRemaining ?? null,
-    authorized: tls?.authorized ?? null,
-    latencies,
-    error: httpsEnabled ? (tls?.error ?? null) : "URL memakai HTTP, bukan HTTPS",
-  };
-
-  return Response.json(report);
 }
