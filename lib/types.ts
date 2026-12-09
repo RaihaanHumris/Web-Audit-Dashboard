@@ -31,7 +31,8 @@ export type View =
   | "speed"
   | "reports"
   | "logs"
-  | "settings";
+  | "settings"
+  | "cli-docs";
 
 export type SslReport = {
   host: string;

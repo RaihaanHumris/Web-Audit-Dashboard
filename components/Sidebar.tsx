@@ -12,6 +12,7 @@ import {
   Search,
   Settings2,
   ShieldAlert,
+  Terminal,
   X,
   Zap,
   type LucideIcon,
@@ -47,6 +48,10 @@ const SECTIONS: { title: string; items: { key: View; label: string; icon: Lucide
       { key: "logs", label: "Deployment & Bug Log", icon: ScrollText },
       { key: "settings", label: "Pengaturan & Otomasi", icon: Settings2 },
     ],
+  },
+  {
+    title: "Developer Tools",
+    items: [{ key: "cli-docs", label: "Dokumentasi CLI", icon: Terminal }],
   },
 ];
 

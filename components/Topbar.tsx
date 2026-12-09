@@ -14,6 +14,7 @@ const TITLES: Record<View, string> = {
   reports: "Laporan Celah Keamanan",
   logs: "Deployment & Bug Log",
   settings: "Pengaturan & Otomasi",
+  "cli-docs": "Dokumentasi CLI",
 };
 
 type Props = {

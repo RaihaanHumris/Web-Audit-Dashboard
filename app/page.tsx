@@ -12,6 +12,7 @@ import SslMonitor from "@/components/SslMonitor";
 import SecurityReport from "@/components/SecurityReport";
 import DeployLog from "@/components/DeployLog";
 import SettingsAutomation from "@/components/SettingsAutomation";
+import CliDocs from "@/components/CliDocs";
 import { readJson } from "@/lib/http";
 import { checkedLabel, DEFAULT_SETTINGS, type AppSettings, type Project, type View } from "@/lib/types";
 
@@ -195,6 +196,7 @@ export default function Home() {
           {view === "reports" && <SecurityReport projects={projects} />}
           {view === "logs" && <DeployLog projects={projects} />}
           {view === "settings" && <SettingsAutomation settings={settings} onSaved={setSettings} onSynced={refreshProjects} />}
+          {view === "cli-docs" && <CliDocs />}
         </main>
       </div>
     </div>
