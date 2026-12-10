@@ -2,6 +2,7 @@
 
 
 import { useState } from "react";
+import Swal from "sweetalert2";
 import {
   Bug,
   Clock,
@@ -22,6 +23,7 @@ import {
 import { checkedLabel, scoreTone, type Project } from "@/lib/types";
 import { downloadMarkdownReport, openPrintablePdfReport } from "@/lib/reportGenerator";
 import { Toast } from "@/lib/swal";
+import { buildSolution } from "@/lib/remediation";
 import type { TechDetection, TechStackReport } from "@/lib/techDetector";
 
 type DebugTab = "bugs" | "tester" | "preview" | "tech";
@@ -62,8 +64,34 @@ export default function DebuggerWorkspace({ projects, initialProjectId, initialT
   const [techReport, setTechReport] = useState<TechStackReport | null>(null);
   const [scanningTech, setScanningTech] = useState(false);
   const [techError, setTechError] = useState<string | null>(null);
+  const [issueOverrides, setIssueOverrides] = useState<Record<string, Project["issues"]>>({});
+  const [issueFilter, setIssueFilter] = useState<"open" | "ignored">("open");
+  const [scoreOverrides, setScoreOverrides] = useState<Record<string, number>>({});
 
   const project = projects.find((p) => p.id === selectedId) ?? projects[0] ?? null;
+  const currentIssues = project ? issueOverrides[project.id] ?? project.issues : [];
+  const solutionFor = (issue: Project["issues"][number]) => {
+    const rule = issue.ruleKey ?? "";
+    const contextual = rule.startsWith("missing:") || rule === "security:x-powered-by" || (project?.stack?.toLowerCase().includes("vite") && (rule.startsWith("seo:") || rule.startsWith("menu:")));
+    return contextual ? buildSolution({ code: rule, stack: project?.stack, evidence: issue.evidence }) : issue.solution;
+  };
+
+  async function toggleIssue(issue: Project["issues"][number], status: "open" | "ignored") {
+    if (!project || !issue.id) return;
+    let ignoreReason: string | null = null;
+    if (status === "ignored") {
+      const answer = await Swal.fire({ title: "Abaikan temuan?", input: "text", inputLabel: "Alasan singkat", inputPlaceholder: "Contoh: ditangani oleh CDN", showCancelButton: true, confirmButtonText: "Abaikan", cancelButtonText: "Batal", confirmButtonColor: "#10b981", background: "#121214", color: "#f4f4f5", inputValidator: (value) => value.trim() ? undefined : "Alasan wajib diisi" });
+      if (!answer.isConfirmed) return;
+      ignoreReason = String(answer.value).trim();
+    }
+    try {
+      const response = await fetch(`/api/issues/${issue.id}`, { method: "PATCH", headers: { "content-type": "application/json" }, body: JSON.stringify({ status, ignoreReason }) });
+      const result = await readJson<{ healthScore: number }>(response);
+      setScoreOverrides((previous) => ({ ...previous, [project.id]: result.healthScore }));
+      setIssueOverrides((previous) => ({ ...previous, [project.id]: currentIssues.map((item) => item.id === issue.id ? { ...item, status, ignoreReason } : item) }));
+      void Toast.fire({ icon: "success", title: status === "ignored" ? "Temuan diabaikan" : "Temuan diaktifkan kembali" });
+    } catch (error) { void Toast.fire({ icon: "error", title: error instanceof Error ? error.message : "Gagal mengubah status temuan" }); }
+  }
 
   async function scanTechStack() {
     if (!project || scanningTech) return;
@@ -155,8 +183,8 @@ export default function DebuggerWorkspace({ projects, initialProjectId, initialT
               ))}
             </select>
             {project.lastChecked !== null && (
-              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${scoreTone(project.healthScore)}`}>
-                Skor {project.healthScore}
+              <span className={`rounded-full px-2.5 py-1 text-xs font-medium ring-1 ring-inset ${scoreTone(scoreOverrides[project.id] ?? project.healthScore)}`}>
+                Skor {scoreOverrides[project.id] ?? project.healthScore}
               </span>
             )}
             <button
@@ -280,20 +308,23 @@ export default function DebuggerWorkspace({ projects, initialProjectId, initialT
               ? "Proyek belum pernah dipindai."
               : `Terakhir dipindai ${checkedLabel(project.lastChecked)} · ${project.issues.length} temuan`}
           </p>
+          <div className="flex gap-1">
+            {(["open", "ignored"] as const).map((filter) => <button key={filter} onClick={() => setIssueFilter(filter)} className={`rounded-md px-3 py-1.5 text-xs ${issueFilter === filter ? "bg-emerald-500/15 text-emerald-300" : "bg-white/[0.04] text-zinc-400"}`}>{filter === "open" ? "Open" : "Diabaikan"}</button>)}
+          </div>
           <div className="flex flex-col gap-2">
-            {project.issues.length === 0 ? (
+            {currentIssues.filter((issue) => (issue.status ?? "open") === issueFilter).length === 0 ? (
               <p className="flex items-center gap-2 rounded-md bg-emerald-500/10 px-3 py-3 text-sm text-emerald-400">
                 <ShieldCheck className="size-4" />
                 Tidak ada temuan. Konfigurasi website terlihat sehat.
               </p>
             ) : (
-              project.issues.map((issue) => (
+              currentIssues.filter((issue) => (issue.status ?? "open") === issueFilter).map((issue) => (
                 <div
                   key={`${issue.type}-${issue.title}`}
                   className="rounded-md border border-white/[0.07] bg-zinc-900/30 p-3.5"
                 >
                   <div className="flex items-start justify-between gap-3">
-                    <p className="text-sm font-medium text-zinc-100">{issue.title}</p>
+                    <div><p className="text-sm font-medium text-zinc-100">{issue.title}</p>{issue.evidence && <p className="mt-1 font-mono text-[10px] text-zinc-500">{issue.evidence}</p>}</div>
                     <span
                       className={`shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium ${
                         SEVERITY[issue.severity]?.className ?? SEVERITY.low.className
@@ -302,7 +333,12 @@ export default function DebuggerWorkspace({ projects, initialProjectId, initialT
                       {SEVERITY[issue.severity]?.label ?? "Ringan"}
                     </span>
                   </div>
-                  <p className="mt-1.5 text-xs leading-relaxed text-zinc-400">{issue.solution}</p>
+                  <pre className="mt-2 whitespace-pre-wrap rounded-md bg-black/30 p-2.5 text-xs leading-relaxed text-zinc-400">{solutionFor(issue)}</pre>
+                  <div className="mt-2 flex items-center gap-2">
+                    <button onClick={() => void navigator.clipboard.writeText(solutionFor(issue)).then(() => Toast.fire({ icon: "success", title: "Solusi disalin" }))} className="inline-flex items-center gap-1 rounded border border-white/10 px-2 py-1 text-[11px] text-zinc-300"><Copy className="size-3"/> Copy solusi</button>
+                    {issue.status === "ignored" ? <button onClick={() => void toggleIssue(issue, "open")} className="text-[11px] text-emerald-300">Aktifkan lagi</button> : <button onClick={() => void toggleIssue(issue, "ignored")} className="text-[11px] text-zinc-400">Abaikan</button>}
+                    {issue.ignoreReason && <span className="text-[11px] text-zinc-500">Alasan: {issue.ignoreReason}</span>}
+                  </div>
                 </div>
               ))
             )}

@@ -1,5 +1,6 @@
 import { analyzeSeo } from "@/lib/seo";
-import { scoreOf, updateProject, type Issue, type Project } from "@/lib/store";
+import { getProjectStack, scoreOf, updateProject, type Issue, type Project } from "@/lib/store";
+import { buildSolution, normalizeStack } from "@/lib/remediation";
 import { parseTarget } from "@/lib/target";
 
 const TIMEOUT_MS = 10_000;
@@ -17,15 +18,25 @@ async function fetchQuiet(url: URL | string, ms = TIMEOUT_MS) {
   }
 }
 
+async function measureHead(url: URL, ms = TIMEOUT_MS): Promise<number> {
+  const start = Date.now();
+  try {
+    await fetch(url, { method: "HEAD", redirect: "follow", signal: AbortSignal.timeout(ms), headers: { "user-agent": UA } });
+  } catch { /* latency tetap dihitung sampai timeout */ }
+  return Date.now() - start;
+}
+
 async function checkEnvExposed(origin: string): Promise<Issue | null> {
   const res = await fetchQuiet(new URL("/.env", origin), 5000);
   if (!res || !res.ok) return null;
   const type = res.headers.get("content-type") ?? "";
   if (type.includes("text/html")) return null;
   const body = (await res.text().catch(() => "")).slice(0, 4000);
-  if (!/^[A-Z_][A-Z0-9_]*\s*=/m.test(body)) return null;
+  if (!/^[A-Z_][A-Z0-9_]*\s*=\s*\S+/m.test(body)) return null;
   return {
     type: "env-exposed",
+    ruleKey: "security:env-exposed",
+    evidence: "GET /.env contains KEY=VALUE content",
     severity: "high",
     title: "File /.env dapat diakses publik",
     solution:
@@ -53,7 +64,7 @@ function internalLinks(html: string, base: URL): string[] {
   return [...found];
 }
 
-async function checkBrokenLinks(html: string, base: URL): Promise<Issue[]> {
+async function checkBrokenLinks(html: string, base: URL, stack?: string | null): Promise<Issue[]> {
   const links = internalLinks(html, base);
   const results = await Promise.all(
     links.map(async (link) => {
@@ -67,8 +78,10 @@ async function checkBrokenLinks(html: string, base: URL): Promise<Issue[]> {
     .filter((item): item is { path: string; status: number } => item !== null)
     .map(({ path, status }) => ({
       type: "broken-link",
-      severity: "medium" as const,
+      severity: normalizeStack(stack) === "vite-spa" ? "low" as const : "medium" as const,
       title: `Tautan rusak: ${path} mengembalikan ${status}`,
+      ruleKey: `menu:404:${path}`,
+      evidence: `GET ${path} returned HTTP ${status}`,
       solution:
         status === 404
           ? `Perbaiki atau hapus tautan ${path}. Kalau halaman dipindah, pasang redirect 301 ke URL barunya.`
@@ -94,9 +107,17 @@ export async function POST(request: Request) {
     );
   }
 
+  const stack = await getProjectStack(id);
   const startedAt = Date.now();
   const response = await fetchQuiet(target);
-  const responseTime = Date.now() - startedAt;
+  const samples: number[] = [];
+  for (let i = 0; i < 4; i++) {
+    const elapsed = await measureHead(target);
+    if (i > 0) samples.push(elapsed);
+  }
+  const sortedSamples = samples.sort((a, b) => a - b);
+  const responseTime = sortedSamples[1] ?? Date.now() - startedAt;
+  const stackKey = normalizeStack(stack);
   const isOnline = response !== null;
   const issues: Issue[] = [];
 
@@ -127,8 +148,7 @@ export async function POST(request: Request) {
         type: "header",
         severity: "low",
         title: `Header X-Powered-By terekspos (${poweredBy})`,
-        solution:
-          "Sembunyikan fingerprint framework. Untuk Next.js, tambahkan `poweredByHeader: false` di next.config.ts; untuk Express gunakan `app.disable('x-powered-by')`. Setelah deploy, pastikan respons tidak lagi mengirim header X-Powered-By.",
+        solution: buildSolution({ code: "security:x-powered-by", stack, evidence: poweredBy }),
       });
     }
 
@@ -178,17 +198,40 @@ export async function POST(request: Request) {
       issues.push(
         ...seo.problems.map((problem) => ({
           type: "seo",
-          severity: problem.severity,
           title: problem.title,
-          solution: problem.solution,
+          solution: stackKey === "vite-spa" ? buildSolution({ code: `seo:${problem.title}`, stack, evidence: `HTTP ${response.status}` }) : problem.solution,
+          severity: stackKey === "vite-spa" ? "low" as const : problem.severity,
+          ruleKey: `seo:${problem.title.toLowerCase().includes("description") ? "meta-description" : problem.title.toLowerCase().includes("title") ? "title" : problem.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`,
+          evidence: `HTTP ${response.status}; initial HTML (${html.length} chars)`,
         })),
       );
 
-      issues.push(...(await checkBrokenLinks(html, target)));
+      issues.push(...(await checkBrokenLinks(html, target, stack)));
     }
 
     const envIssue = await checkEnvExposed(target.origin);
     if (envIssue) issues.push(envIssue);
+    const git = await fetchQuiet(new URL("/.git/config", target.origin), 5000);
+    if (git?.ok && !(git.headers.get("content-type") ?? "").includes("text/html")) {
+      const body = (await git.text().catch(() => "")).slice(0, 3000);
+      if (/^\s*\[core\]\s*$/mi.test(body)) issues.push({ type: "git-exposed", severity: "high", title: "File /.git/config dapat diakses publik", ruleKey: "security:git-config-exposed", evidence: "GET /.git/config contains [core] section", solution: "Blokir akses ke direktori .git pada web server dan pastikan hanya artefak produksi yang dipublikasikan." });
+    }
+  }
+
+  for (const issue of issues) {
+    if (issue.type === "header" && issue.title.includes("X-Powered-By")) {
+      issue.ruleKey = "security:x-powered-by";
+      issue.evidence = `X-Powered-By: ${response?.headers.get("x-powered-by") ?? "present"}`;
+      issue.solution = buildSolution({ code: issue.ruleKey, stack, evidence: issue.evidence });
+    } else if (issue.type === "header" && issue.title.includes("X-Frame-Options")) issue.ruleKey = "missing:x-frame-options";
+    else if (issue.type === "header" && issue.title.includes("Strict-Transport-Security")) issue.ruleKey = "missing:strict-transport-security";
+    else if (issue.type === "header" && issue.title.includes("Content-Security-Policy")) issue.ruleKey = "missing:content-security-policy";
+    else if (issue.type === "header" && issue.title.includes("X-Content-Type-Options")) issue.ruleKey = "missing:x-content-type-options";
+    issue.ruleKey ??= issue.type === "broken-link" ? `menu:404:${issue.title.match(/Tautan rusak: (\S+)/)?.[1] ?? issue.title}` : `${issue.type}:${issue.title.toLowerCase().replace(/[^a-z0-9]+/g, "-")}`;
+    issue.evidence ??= `HTTP ${response?.status ?? 0}`;
+    const cache = response?.headers.get("x-vercel-cache");
+    if (cache && !issue.evidence.includes("x-vercel-cache")) issue.evidence += `; x-vercel-cache: ${cache}`;
+    if (issue.type === "header" && issue.ruleKey.startsWith("missing:")) issue.solution = buildSolution({ code: issue.ruleKey, stack, evidence: issue.evidence });
   }
 
   const result = {

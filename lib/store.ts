@@ -58,15 +58,25 @@ export async function listProjects(): Promise<Project[]> {
   for (const issue of issueRows) {
     const list = grouped.get(issue.projectId) ?? [];
     list.push({
+      id: issue.id,
       type: TYPE_BY_CATEGORY[issue.category] ?? issue.category.toLowerCase(),
       severity: issue.severity,
       title: issue.title,
       solution: issue.solution,
+      ruleKey: issue.ruleKey ?? "legacy:" + issue.title,
+      evidence: issue.evidence ?? "",
+      status: issue.status ?? "open",
+      ignoreReason: issue.ignoreReason ?? null,
     });
     grouped.set(issue.projectId, list);
   }
 
   return rows.map((row) => toProject(row, grouped.get(row.id) ?? []));
+}
+
+export async function getProjectStack(id: string): Promise<string | null> {
+  const [row] = await db.select({ stack: projects.stack }).from(projects).where(eq(projects.id, id)).limit(1);
+  return row?.stack ?? null;
 }
 
 export async function addProject(name: string, url: string, stack?: string): Promise<Project> {
@@ -105,6 +115,14 @@ export async function removeProject(id: string): Promise<boolean> {
 }
 
 export async function updateProject(id: string, result: AuditResult): Promise<Project | null> {
+  const previous = await db.select().from(auditIssues).where(eq(auditIssues.projectId, id));
+  const retained = new Map(previous.filter((x) => x.status === "ignored").map((x) => [x.ruleKey, x]));
+  const persistedIssues = result.issues.map((issue) => {
+    const ruleKey = issue.ruleKey ?? issue.type + ":" + issue.title;
+    const old = retained.get(ruleKey);
+    return { ...issue, ruleKey, evidence: issue.evidence ?? "", status: old ? "ignored" as const : "open" as const, ignoreReason: old?.ignoreReason ?? null };
+  });
+  const healthScore = scoreOf(persistedIssues.filter((issue) => issue.status === "open"));
   const [row] = await db
     .update(projects)
     .set({
@@ -112,7 +130,7 @@ export async function updateProject(id: string, result: AuditResult): Promise<Pr
       status: result.status,
       isOnline: result.isOnline,
       responseTime: result.responseTime,
-      healthScore: result.healthScore,
+      healthScore: result.isOnline ? healthScore : 0,
     })
     .where(eq(projects.id, id))
     .returning();
@@ -121,19 +139,44 @@ export async function updateProject(id: string, result: AuditResult): Promise<Pr
 
   // Temuan diganti utuh tiap scan — riwayat per audit tidak disimpan.
   await db.delete(auditIssues).where(eq(auditIssues.projectId, id));
-  if (result.issues.length > 0) {
-    await db.insert(auditIssues).values(
-      result.issues.map((issue) => ({
+  let savedIssues: Issue[] = [];
+  if (persistedIssues.length > 0) {
+    const inserted = await db.insert(auditIssues).values(
+      persistedIssues.map((issue) => ({
         projectId: id,
         category: issueCategory(issue),
         severity: issue.severity,
         title: issue.title,
         solution: issue.solution,
+        ruleKey: issue.ruleKey,
+        evidence: issue.evidence,
+        status: issue.status,
+        ignoreReason: issue.ignoreReason,
       })),
-    );
+    ).returning();
+    savedIssues = inserted.map((issue) => ({
+      id: issue.id,
+      type: TYPE_BY_CATEGORY[issue.category] ?? issue.category.toLowerCase(),
+      severity: issue.severity,
+      title: issue.title,
+      solution: issue.solution,
+      ruleKey: issue.ruleKey,
+      evidence: issue.evidence,
+      status: issue.status,
+      ignoreReason: issue.ignoreReason,
+    }));
   }
 
-  return toProject(row, result.issues);
+  return toProject({ ...row, healthScore: result.isOnline ? healthScore : 0 }, savedIssues);
+}
+
+export async function updateIssueStatus(id: string, status: "open" | "ignored", ignoreReason: string | null) {
+  const [issue] = await db.update(auditIssues).set({ status, ignoreReason: status === "ignored" ? ignoreReason : null }).where(eq(auditIssues.id, id)).returning();
+  if (!issue) return null;
+  const rows = await db.select().from(auditIssues).where(eq(auditIssues.projectId, issue.projectId));
+  const score = scoreOf(rows.filter((item) => item.status === "open").map((item) => ({ severity: item.severity } as Issue)));
+  const [project] = await db.update(projects).set({ healthScore: score }).where(eq(projects.id, issue.projectId)).returning();
+  return { issue, project };
 }
 
 // ---------- deploy log ----------

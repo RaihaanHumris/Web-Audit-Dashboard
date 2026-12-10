@@ -22,6 +22,10 @@ export const auditIssues = pgTable("audit_issues", {
   severity: text("severity", { enum: ["high", "medium", "low"] }).notNull(),
   title: text("title").notNull(),
   solution: text("solution").notNull(),
+  ruleKey: text("rule_key").notNull().default("legacy"),
+  evidence: text("evidence").notNull().default(""),
+  status: text("status", { enum: ["open", "ignored"] }).notNull().default("open"),
+  ignoreReason: text("ignore_reason"),
 });
 
 export const deployLogs = pgTable("deploy_logs", {

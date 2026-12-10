@@ -1,10 +1,15 @@
 export type Severity = "high" | "medium" | "low";
 
 export type Issue = {
+  id?: string;
   type: string;
   severity: Severity;
   title: string;
   solution: string;
+  ruleKey?: string;
+  evidence?: string;
+  status?: "open" | "ignored";
+  ignoreReason?: string | null;
 };
 
 export type Project = {
